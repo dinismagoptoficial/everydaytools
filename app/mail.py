@@ -200,7 +200,7 @@ def feedback_date(value):
 
 
 def build_feedback_admin(address, language, installation, report, submitter, link=""):
-    language = language if language in FEEDBACK_TEXT else "pt-PT"
+    language = language if language in FEEDBACK_TEXT else "en"
     text = FEEDBACK_TEXT[language]
     lines = [
         f"{text['type']}: {text[report['type']]}",
@@ -215,7 +215,7 @@ def build_feedback_admin(address, language, installation, report, submitter, lin
 
 
 def build_feedback_update(address, language, installation, report, status):
-    language = language if language in FEEDBACK_TEXT else "pt-PT"
+    language = language if language in FEEDBACK_TEXT else "en"
     text = FEEDBACK_TEXT[language]
     update = text["in_progress" if status == "IN_PROGRESS" else "completed"]
     lines = [f"{text['report_title']}: {report['title']}", update]

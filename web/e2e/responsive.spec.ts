@@ -85,7 +85,7 @@ test("application shell adapts to phones, folds and tablets", async ({
   await page.getByLabel(/^Palavra-passe/).fill("test-only-password-123");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "O que queres fazer?" }),
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
 
   for (const size of sizes) {

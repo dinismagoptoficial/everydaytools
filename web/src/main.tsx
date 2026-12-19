@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
-  ChevronRight,
   Clock3,
   FileText,
   FolderArchive,
@@ -17,14 +16,10 @@ import {
   Music2,
   Search,
   Settings,
-  ShieldCheck,
-  SlidersHorizontal,
-  Upload,
   Video,
-  X,
   Wrench,
+  X,
   Trash2,
-  Plus,
   LoaderCircle,
   CircleAlert,
   ArrowLeftRight,
@@ -50,6 +45,7 @@ import {
 import Auth from "./Auth";
 import Options from "./Options";
 import "./style.css";
+import "./redesign.css";
 const Everyday = lazy(() => import("./Everyday"));
 const Account = lazy(() => import("./Account"));
 const Admin = lazy(() => import("./Admin"));
@@ -89,7 +85,7 @@ const PREVIEWABLE_ORIGINALS = new Set([
 
 function App() {
   const [lang, setLang] = useState<Language>(() =>
-    localStorage.getItem("language") === "en" ? "en" : "pt-PT",
+    localStorage.getItem("language") === "pt-PT" ? "pt-PT" : "en",
   );
   useEffect(() => {
     localStorage.setItem("language", lang);
@@ -330,6 +326,16 @@ function Application({
     setDesired(tool);
     input.current?.click();
   }
+  function openTool(tool: string) {
+    setDesired(tool);
+    setPage("start");
+    setMobile(false);
+  }
+  async function openPhoneJob(job: Job) {
+    setActive(job);
+    setPage("task");
+    await refreshJobs();
+  }
   async function upload(files: File[]) {
     if (!files.length || !status || uploading !== null) return;
     if (
@@ -432,20 +438,7 @@ function Application({
         .toLowerCase()
         .includes(search.toLowerCase()),
   );
-  const favourites = [
-    "pdf_merge",
-    "pdf_compress",
-    "office_pdf",
-    "image_convert",
-    "image_background",
-    "pdf_edit",
-  ];
-  const displayed =
-    page === "home" && category === "all" && !search
-      ? visible
-          .filter((tool) => favourites.includes(tool.id))
-          .sort((a, b) => favourites.indexOf(a.id) - favourites.indexOf(b.id))
-      : visible;
+  const displayed = visible;
   const languageSelector = (
     <select
       className="language"
@@ -453,8 +446,8 @@ function Application({
       value={lang}
       onChange={(e) => setLang(e.target.value as Language)}
     >
-      <option value="pt-PT">PT</option>
       <option value="en">EN</option>
+      <option value="pt-PT">PT</option>
     </select>
   );
   if (!loaded)
@@ -518,9 +511,6 @@ function Application({
             Everyday<span className="brand-second">Tools</span>
           </span>
         </button>
-        <div className="sidebar-label">
-          {t("AS TUAS FERRAMENTAS", "YOUR TOOLS")}
-        </div>
         <nav aria-label={t("Navegação principal", "Main navigation")}>
           {nav.map((n) => (
             <button
@@ -529,7 +519,6 @@ function Application({
               aria-current={page === n.id ? "page" : undefined}
               onClick={() => navigate(n.id)}
             >
-              <n.icon size={19} />
               {n.label}
               {n.id === "recent" && jobs.length > 0 && (
                 <span className="count" aria-hidden="true">
@@ -545,7 +534,6 @@ function Application({
               className={"nav-item " + (page === "admin" ? "active" : "")}
               onClick={() => navigate("admin")}
             >
-              <SlidersHorizontal size={18} />
               {t("Administração", "Administration")}
             </button>
           )}
@@ -611,11 +599,11 @@ function Application({
             >
               <Menu size={20} />
             </button>
-            <span className="installation-name">{status.name}</span>
-            <ChevronRight size={14} />
             <strong>
-              {nav.find((n) => n.id === page)?.label ||
-                t("Administração", "Administration")}
+              {page === "start" && desired
+                ? copy(desired)
+                : nav.find((n) => n.id === page)?.label ||
+                  t("Administração", "Administration")}
             </strong>
           </div>
           <div className="topbar-right">{languageSelector}</div>
@@ -643,9 +631,31 @@ function Application({
               )}
             </div>
           )}
+          {page === "start" && desired && (
+            <section className="tool-start">
+              <button className="link" type="button" onClick={() => navigate("home")}>
+                {t("Voltar", "Back")}
+              </button>
+              <h1>{copy(desired)}</h1>
+              <p>{copy(desired, true)}</p>
+              <div className="actions wrap">
+                <button className="primary" type="button" onClick={() => pick(desired)}>
+                  {t("Escolher ficheiro", "Choose file")}
+                </button>
+                <button
+                  className="secondary"
+                  type="button"
+                  onClick={() => document.getElementById("camera-input")?.click()}
+                >
+                  {t("Tirar fotografia", "Take a photo")}
+                </button>
+                <PhoneLink onReady={(job) => void openPhoneJob(job)} />
+              </div>
+            </section>
+          )}
           {page === "task" && active && (
             <>
-            <PhoneLink jobId={active.id} />
+            <PhoneLink jobId={active.id} onReady={(job) => void openPhoneJob(job)} />
             <Options
               key={active.id}
               job={active}
@@ -668,37 +678,13 @@ function Application({
             <>
               <div className="page-heading">
                 <div>
-                  <div className="eyebrow">
-                    {page === "home"
-                      ? t("FERRAMENTAS", "TOOLS")
-                      : t("FERRAMENTAS", "TOOLS")}
-                  </div>
                   <h1>
                     {page === "home"
-                      ? t("O que queres fazer?", "What would you like to do?")
+                      ? t("Ficheiros", "Files")
                       : page === "pdf"
-                        ? t("Trabalhar com PDFs", "Work with PDFs")
-                        : t(
-                            "O formato certo para cada ficheiro.",
-                            "The right format for your file.",
-                          )}
+                        ? "PDF"
+                        : t("Converter", "Convert")}
                   </h1>
-                  <p>
-                    {page === "home"
-                      ? t(
-                          "Escolhe um ficheiro. Nós encontramos a ferramenta certa.",
-                          "Choose a file. We’ll find the right tool.",
-                        )
-                      : page === "pdf"
-                        ? t(
-                            "Junta, organiza, edita e prepara os teus documentos.",
-                            "Merge, organize, edit and prepare your documents.",
-                          )
-                        : t(
-                            "Converte imagens, documentos, vídeo e áudio, aqui mesmo.",
-                            "Convert images, documents, video and audio, right here.",
-                          )}
-                  </p>
                 </div>
               </div>
               <div
@@ -718,22 +704,12 @@ function Application({
                   void upload(Array.from(e.dataTransfer.files));
                 }}
               >
-                <div className="drop-symbol">
-                  <Upload size={28} strokeWidth={1.5} />
-                </div>
                 <h2>
                   {uploading !== null
                     ? t("A enviar ficheiros…", "Uploading files…")
-                    : t("Arrasta um ficheiro para aqui", "Drop a file here")}
+                    : t("Larga um ficheiro aqui", "Drop a file here")}
                 </h2>
-                <p>
-                  {uploading !== null
-                    ? `${uploading}%`
-                    : t(
-                        "PDFs, documentos, imagens, vídeo ou áudio",
-                        "PDFs, documents, images, video or audio",
-                      )}
-                </p>
+                {uploading !== null && <p>{`${uploading}%`}</p>}
                 {uploading !== null ? (
                   <progress
                     value={uploading}
@@ -743,7 +719,6 @@ function Application({
                 ) : (
                   <div className="actions wrap">
                     <button className="primary" onClick={() => pick()}>
-                      <Plus size={17} />
                       {t("Escolher ficheiro", "Choose file")}
                     </button>
                     <button
@@ -753,31 +728,22 @@ function Application({
                     >
                       {t("Tirar fotografia", "Take a photo")}
                     </button>
+                    <PhoneLink onReady={(job) => void openPhoneJob(job)} />
                   </div>
                 )}
                 <span className="upload-limit">
-                  {t("Até", "Up to")} {status.max_upload_mb} MB ·{" "}
-                  {t("Vários ficheiros permitidos", "Multiple files welcome")}
+                  {t("Até", "Up to")} {status.max_upload_mb} MB
                 </span>
               </div>
-              <div className="retention-note">
-                <ShieldCheck size={15} />
-                <span>
-                  <span>
-                    {t(
-                      `Os ficheiros são eliminados automaticamente após ${status.retention_minutes} minutos.`,
-                      `Files are automatically deleted after ${status.retention_minutes} minutes.`,
-                    )}
-                  </span>
-                </span>
-              </div>
+              <p className="retention-note">
+                {t(
+                  `Os ficheiros são eliminados após ${status.retention_minutes} minutos.`,
+                  `Files are deleted after ${status.retention_minutes} minutes.`,
+                )}
+              </p>
               <section className="tools-section">
                 <div className="section-heading">
-                  <h2>
-                    {page === "home" && !search && category === "all"
-                      ? t("Ferramentas frequentes", "Frequently used tools")
-                      : t("Escolhe uma ferramenta", "Choose a tool")}
-                  </h2>
+                  <h2>{t("Ferramentas", "Tools")}</h2>
                   <div className="search-box">
                     <Search size={17} />
                     <input
@@ -790,56 +756,44 @@ function Application({
                   </div>
                 </div>
                 {page !== "pdf" && (
-                  <div
-                    className="filter-tabs"
-                    aria-label={t("Categorias", "Categories")}
-                  >
-                    <button
-                      className={category === "all" ? "selected" : ""}
-                      onClick={() => setCategory("all")}
+                  <label className="category-filter">
+                    <span className="visually-hidden">{t("Categorias", "Categories")}</span>
+                    <select
+                      aria-label={t("Categorias", "Categories")}
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
                     >
-                      {t("Todas", "All")}
-                    </button>
-                    {groups
-                      .filter((g) => page !== "convert" || g.id !== "pdf")
-                      .map((g) => (
-                        <button
-                          key={g.id}
-                          className={category === g.id ? "selected" : ""}
-                          onClick={() => setCategory(g.id)}
-                        >
-                          {g.label}
-                        </button>
-                      ))}
-                  </div>
+                      <option value="all">{t("Todas", "All")}</option>
+                      {groups
+                        .filter((g) => page !== "convert" || g.id !== "pdf")
+                        .map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.label}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
                 )}
                 <div className="tool-grid">
                   {displayed.map((tool) => {
-                    const Icon =
-                      groups.find((g) => g.id === group(tool))?.icon ||
-                      FileText;
                     return (
                       <button
                         className="tool-card"
                         key={tool.id}
-                        onClick={() => pick(tool.id)}
+                        onClick={() => openTool(tool.id)}
                         disabled={!tool.available || uploading !== null}
                       >
-                        <div className={"tool-icon " + group(tool)}>
-                          <Icon size={22} strokeWidth={1.6} />
-                        </div>
                         <div className="tool-copy">
                           <h3>{copy(tool.id)}</h3>
-                          <p>
-                            {tool.available
-                              ? copy(tool.id, true)
-                              : t(
-                                  "Não instalada neste servidor",
-                                  "Not installed on this server",
-                                )}
-                          </p>
+                          {!tool.available && (
+                            <p>
+                              {t(
+                                "Não instalada neste servidor",
+                                "Not installed on this server",
+                              )}
+                            </p>
+                          )}
                         </div>
-                        <ChevronRight className="tool-arrow" size={17} />
                       </button>
                     );
                   })}
@@ -909,16 +863,7 @@ function Application({
           {page === "recent" && (
             <>
               <div className="page-heading">
-                <div className="eyebrow">
-                  {t("TEMPORÁRIOS, POR DEFINIÇÃO", "TEMPORARY, BY DESIGN")}
-                </div>
                 <h1>{t("Ficheiros recentes", "Recent files")}</h1>
-                <p>
-                  {t(
-                    "Descarrega o resultado ou elimina os ficheiros agora.",
-                    "Download the result or delete files now.",
-                  )}
-                </p>
               </div>
               {jobs.length ? (
                 <JobList
@@ -1173,11 +1118,11 @@ function JobList({
       {jobs.map((job) => (
         <article className="job-row" key={job.id}>
           <div className="file-type">
-            {job.files[0].ext.slice(0, 4).toUpperCase()}
+            {(job.files[0]?.ext || "qr").slice(0, 4).toUpperCase()}
           </div>
           <div className="job-info">
             <strong>
-              {job.files[0].name}
+              {job.files[0]?.name || t("À espera do telemóvel", "Waiting for the phone")}
               {job.files.length > 1 && ` +${job.files.length - 1}`}
             </strong>
             <p>
@@ -1319,7 +1264,7 @@ function JobList({
             <button
               className="icon-btn delete"
               aria-label={
-                t("Eliminar agora", "Delete now") + ": " + job.files[0].name
+                t("Eliminar agora", "Delete now") + ": " + (job.files[0]?.name || job.id.slice(0, 8))
               }
               onClick={() => onDelete(job)}
             >
@@ -1332,25 +1277,57 @@ function JobList({
   );
 }
 
-function PhoneLink({ jobId }: { jobId: string }) {
+function PhoneLink({
+  jobId,
+  onReady,
+}: {
+  jobId?: string;
+  onReady: (job: Job) => void;
+}) {
   const t = useText();
   const [url, setUrl] = useState("");
   const [qr, setQr] = useState("");
+  const [jobIdState, setJobIdState] = useState(jobId || "");
+  const [error, setError] = useState("");
   async function create() {
-    const result = await api<{ path: string }>("/jobs/" + jobId + "/phone-link", "POST");
-    const address = location.origin + result.path;
-    setUrl(address);
-    const qrcode = await import("qrcode");
-    setQr(await qrcode.toDataURL(address, { width: 220, margin: 1 }));
+    setError("");
+    try {
+      const result = jobId
+        ? await api<{ id: string; path: string }>("/jobs/" + jobId + "/phone-link", "POST")
+        : await api<{ id: string; path: string }>("/jobs/phone", "POST");
+      const address = location.origin + result.path;
+      setJobIdState(result.id);
+      setUrl(address);
+      const qrcode = await import("qrcode");
+      setQr(await qrcode.toDataURL(address, { width: 220, margin: 1 }));
+    } catch (e) {
+      setError((e as Error).message);
+    }
   }
+  useEffect(() => {
+    if (!jobIdState || !qr) return;
+    const timer = window.setInterval(() => {
+      void api<Job>("/jobs/" + jobIdState)
+        .then((job) => {
+          if (job.files.some((file) => file.uploaded)) onReady(job);
+        })
+        .catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [jobIdState, qr, onReady]);
   return (
     <div className="phone-link">
       <button className="secondary" type="button" onClick={() => void create()}>
-        {t("Enviar do telemóvel", "Send from the phone")}
+        {t("Enviar do telemóvel", "Send from phone")}
       </button>
-      {qr && <img src={qr} alt={t("Código QR para enviar do telemóvel", "QR code to send from the phone")} />}
-      {url && <p className="muted">{url}</p>}
-      <small>{jobId.slice(0, 8)}</small>
+      {qr && (
+        <div className="phone-qr">
+          <img src={qr} alt={t("Código QR para enviar do telemóvel", "QR code to send from the phone")} />
+          <p>{t("Lê o código no telemóvel, na mesma rede.", "Scan the code on your phone, on the same network.")}</p>
+          {url && <p className="muted">{url}</p>}
+        </div>
+      )}
+      {error && <p className="error">{error}</p>}
     </div>
   );
 }

@@ -119,7 +119,7 @@ def test_test_button_delivers_without_an_installation_address(admin_client):
         assert message["To"] == "admin@example.test"
         assert "tools@example.test" in message["From"]
         assert message.is_multipart()
-        assert plain(message) == "Teste do sistema, tudo ok!"
+        assert plain(message) == "System test, everything is OK!"
         html = next(part for part in message.walk() if part.get_content_type() == "text/html")
         assert "cid:" in html.get_payload(decode=True).decode("utf-8")
     finally:

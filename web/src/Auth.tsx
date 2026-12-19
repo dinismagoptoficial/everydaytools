@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, ArrowLeft, Eye, EyeOff, ShieldCheck } from "lucide-react";
+import { ArrowRight, ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { api, type Status } from "./api";
 import Legal, { LegalDialog } from "./Legal";
 import { useError, useText, type Language } from "./i18n";
@@ -131,43 +131,13 @@ export default function Auth({
           />
           <span>Everyday Tools</span>
         </div>
-        <p>Your digital Swiss Army knife.</p>
-        <div className="auth-illustration" aria-hidden="true">
-          <span className="blade a" />
-          <span className="blade b" />
-          <span className="blade c" />
-          <span className="knife-body">
-            <i />
-            <i />
-            <i />
-          </span>
-        </div>
-        <div className="auth-promise">
-          <ShieldCheck size={22} />
-          <div>
-            <strong>
-              {t(
-                "Os teus ficheiros ficam por perto.",
-                "Your files stay close.",
-              )}
-            </strong>
-            <p>
-              {t(
-                "Os documentos são processados neste servidor.",
-                "Documents are processed on this server.",
-              )}
-            </p>
-          </div>
-        </div>
+        <p>{t("Conversor de ficheiros no teu servidor.", "File conversion on your own server.")}</p>
       </div>
       <div className="auth-form">
         {mode === "setup" && (
-          <div className="eyebrow">
-            {t(
-              `CONFIGURAÇÃO INICIAL · ${step} / 4`,
-              `INITIAL SETUP · ${step} / 4`,
-            )}
-          </div>
+          <p className="setup-step">
+            {t(`Passo ${step} de 4`, `Step ${step} of 4`)}
+          </p>
         )}
         <h1>
           {mode === "setup"
@@ -178,13 +148,13 @@ export default function Auth({
                 ? t("Recuperar palavra-passe", "Recover password")
                 : mode === "reset"
                   ? t("Nova palavra-passe", "New password")
-                  : t("Bom ter-te de volta.", "Welcome back.")}
+                  : t("Entrar", "Sign in")}
         </h1>
         <p className="muted">
           {mode === "setup"
             ? t(
-                "Vamos preparar o teu espaço de ferramentas.",
-                "Let’s get your tools ready.",
+                "Cria a conta de administrador.",
+                "Create the administrator account.",
               )
             : mode === "recover"
               ? t(

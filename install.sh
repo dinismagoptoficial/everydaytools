@@ -107,7 +107,7 @@ everyday_sync_project() {
 
 # --- Installation -----------------------------------------------------------
 if [[ ${EUID} -ne 0 ]]; then
-  echo 'Executa com sudo: sudo bash install.sh' >&2
+  echo 'Run with sudo: sudo bash install.sh' >&2
   exit 1
 fi
 
@@ -160,7 +160,12 @@ if (( need_engine || need_compose )); then
 fi
 # Containers carry FFmpeg, LibreOffice, OCR and the background-removal model, so
 # nothing else is installed on this machine.
-systemctl enable --now docker
+if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
+  systemctl enable --now docker
+elif ! docker info >/dev/null 2>&1; then
+  echo 'Docker is installed but not running, and systemd is not available to start it.' >&2
+  exit 1
+fi
 
 docker_group_added=''
 if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]] && id -u "$SUDO_USER" >/dev/null 2>&1; then
@@ -173,6 +178,23 @@ fi
 install_dir="${INSTALL_DIR:-/opt/everyday-tools}"
 : "${EVERYDAY_TOOLS_REPOSITORY:=https://github.com/dinismagoptoficial/everydaytools.git}"
 : "${EVERYDAY_TOOLS_BRANCH:=main}"
+if [[ -f "$install_dir/compose.yaml" && -f "$install_dir/.env" ]]; then
+  echo 'Existing installation found. Updating without touching accounts or configuration.'
+  command -v git >/dev/null 2>&1 || apt-get install -y git
+  if [[ -d "$install_dir/.git" ]]; then
+    git -C "$install_dir" fetch --depth 1 origin "$EVERYDAY_TOOLS_BRANCH"
+    git -C "$install_dir" checkout -q "$EVERYDAY_TOOLS_BRANCH" || true
+    git -C "$install_dir" pull --ff-only origin "$EVERYDAY_TOOLS_BRANCH" || true
+  fi
+  install -d -m 0755 /etc/everyday-tools
+  printf '%s\n' "$install_dir" > /etc/everyday-tools/install-dir
+  chmod 0644 /etc/everyday-tools/install-dir
+  if [[ -f "$install_dir/everyday-tools" ]]; then
+    install -m 0755 "$install_dir/everyday-tools" /usr/local/bin/everyday-tools
+  fi
+  INSTALL_DIR="$install_dir" bash "$install_dir/update.sh"
+  exit $?
+fi
 if [[ "$install_dir" != /* || "$install_dir" == / ]]; then
   echo 'INSTALL_DIR deve ser um diretório absoluto dedicado.' >&2
   exit 1
@@ -199,7 +221,13 @@ for project_dir in app docs scripts tests web; do
   fi
 done
 find "$install_dir" -maxdepth 1 -type f ! -name '.env' -exec chmod a+r {} +
-for command_file in install.sh update.sh backup.sh; do
+install -d -m 0755 /etc/everyday-tools
+printf '%s\n' "$install_dir" > /etc/everyday-tools/install-dir
+chmod 0644 /etc/everyday-tools/install-dir
+if [[ -f "$install_dir/everyday-tools" ]]; then
+  install -m 0755 "$install_dir/everyday-tools" /usr/local/bin/everyday-tools
+fi
+for command_file in install.sh update.sh backup.sh everyday-tools; do
   if [[ -f "$install_dir/$command_file" ]]; then
     chmod 0755 "$install_dir/$command_file"
   fi
@@ -228,6 +256,7 @@ suffix=""; [[ "$port" == 80 ]] || suffix=":$port"
 
 if [[ -n "$ip" ]]; then
   # Linux Mint and most desktop systems already run Avahi; only fill in what is missing.
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
   if ! command -v avahi-publish-address >/dev/null 2>&1 || ! systemctl cat avahi-daemon.service >/dev/null 2>&1; then
     apt-get install -y avahi-daemon avahi-utils libnss-mdns
   fi
@@ -274,6 +303,7 @@ UNIT
   systemctl daemon-reload
   systemctl enable everyday-tools-mdns
   systemctl restart everyday-tools-mdns
+  fi
 fi
 
 # Compose already waited for the containers' own healthchecks; this confirms the
@@ -290,15 +320,15 @@ fi
 
 echo
 if [[ -n "$healthy" || -z "$probed" ]]; then
-  echo 'Everyday Tools está a funcionar.'
+  echo 'Everyday Tools is running.'
 else
   echo 'Os containers arrancaram, mas a porta publicada ainda não respondeu.' >&2
   echo "Consulta: cd $install_dir && docker compose ps && docker compose logs --tail 50" >&2
 fi
-echo "Endereço local:  http://everyday-tools.local${suffix}"
-echo "Acesso por IP:   http://${ip:-IP-DO-SERVIDOR}${suffix}"
-echo 'Se .local não funcionar nesta rede, utiliza o endereço IP.'
-echo 'Na primeira visita, cria a conta de administrador.'
+echo "Local address:  http://everyday-tools.local${suffix}"
+echo "IP address:     http://${ip:-SERVER-IP}${suffix}"
+echo 'If .local does not work on this network, use the IP address.'
+echo 'On the first visit, create the administrator account.'
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi 'Status: active'; then
   if ! ufw status 2>/dev/null | grep -q 5353; then
     echo

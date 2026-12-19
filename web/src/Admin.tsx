@@ -84,16 +84,7 @@ export default function Admin({
     <>
       <div className="page-heading admin-page-heading">
         <div>
-          <div className="eyebrow">
-            {t("A TUA INSTALAÇÃO", "YOUR INSTALLATION")}
-          </div>
           <h1>{t("Administração", "Administration")}</h1>
-          <p>
-            {t(
-              "Pessoas, limites e estado do serviço.",
-              "People, limits and service status.",
-            )}
-          </p>
         </div>
         <button className="secondary compact" type="button" onClick={onFeedback}>
           <MessageSquareText size={16} />

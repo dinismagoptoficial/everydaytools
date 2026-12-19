@@ -77,7 +77,7 @@ def initialize():
         if db.execute("PRAGMA user_version").fetchone()[0] < 3:
             db.execute("""CREATE TABLE user_preferences (
                 user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-                name TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'pt-PT'
+                name TEXT NOT NULL DEFAULT '', language TEXT NOT NULL DEFAULT 'en'
             )""")
             db.execute("CREATE INDEX jobs_owner ON jobs(user_id, expires)")
             db.execute("PRAGMA user_version=3")

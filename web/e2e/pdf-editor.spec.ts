@@ -14,7 +14,7 @@ test("edit existing PDF text and pictures on desktop and mobile", async ({
   await page.getByLabel(/^Palavra-passe/).fill(password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "O que queres fazer?" }),
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
 
   const name = `pdf-edit-${Date.now()}.pdf`;

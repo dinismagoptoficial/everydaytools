@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-  echo 'Sem acesso ao Docker. Executa com sudo, ou adiciona a tua conta ao grupo docker:' >&2
+  echo 'No Docker access. Run with sudo, or add your account to the docker group:' >&2
   echo "  sudo usermod -aG docker \"\$USER\"   (depois termina sessão e volta a entrar)" >&2
   exit 1
 fi
@@ -22,4 +22,4 @@ archive="$backup_dir/everyday-tools-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
 tar -C "$work_dir" -czf "$archive" .
 chmod 600 "$archive"
 echo "Backup: $archive"
-echo 'Inclui apenas contas e configuração. Não inclui sessões, tarefas ou ficheiros temporários.'
+echo 'Includes accounts and configuration only. Sessions, jobs and temporary files are left out.'

@@ -44,7 +44,7 @@ test("setup, local tools, upload, conversion, download, deletion and mobile", as
     await page.getByRole("button", { name: "Entrar", exact: true }).click();
   }
   await expect(
-    page.getByRole("heading", { name: "O que queres fazer?" }),
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: "test-results/home-desktop.png",
@@ -52,7 +52,7 @@ test("setup, local tools, upload, conversion, download, deletion and mobile", as
   });
   await page.getByLabel("Idioma").selectOption("en");
   await expect(
-    page.getByRole("heading", { name: "What would you like to do?" }),
+    page.getByRole("heading", { name: "Files", exact: true }),
   ).toBeVisible();
   await page.getByLabel("Language").selectOption("pt-PT");
   await page.getByRole("button", { name: "Dia a dia", exact: true }).click();
@@ -206,7 +206,7 @@ test("registration and login use separate personal file lists", async ({
   await expect(accountPasswordField).toHaveAttribute("type", "password");
   await page.getByRole("button", { name: "Criar conta", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "O que queres fazer?" }),
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
   await page.locator(".account").click();
   await page.getByRole("button", { name: "Terminar sessão" }).click();
@@ -214,9 +214,36 @@ test("registration and login use separate personal file lists", async ({
   await page.getByLabel(/^Palavra-passe/).fill(accountPassword);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "O que queres fazer?" }),
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Administração", exact: true }),
   ).toHaveCount(0);
+});
+
+test("phone upload is available before a file is chosen", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  await page.getByLabel(/^Palavra-passe/).fill(password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Juntar PDFs" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Juntar PDFs", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Escolher ficheiro", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Enviar do telemóvel", exact: true })
+    .click();
+  await expect(
+    page.getByAltText("Código QR para enviar do telemóvel"),
+  ).toBeVisible();
+  await expect(page.getByText(/\/phone\//)).toBeVisible();
 });

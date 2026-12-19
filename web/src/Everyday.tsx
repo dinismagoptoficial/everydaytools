@@ -129,23 +129,11 @@ export default function Everyday() {
   return (
     <>
       <div className="page-heading">
-        <div className="eyebrow">
-          {t(
-            "PEQUENAS AJUDAS, MENOS COMPLICAÇÕES",
-            "SMALL HELPERS, LESS HASSLE",
-          )}
-        </div>
         <h1>
           {tool
             ? items.find((i) => i.id === tool)?.name
-            : t("Útil, todos os dias.", "Useful, every day.")}
+            : t("Dia a dia", "Everyday")}
         </h1>
-        <p>
-          {t(
-            "Estas ferramentas funcionam no teu dispositivo. O conteúdo não é enviado para o servidor.",
-            "These tools run on your device. Content is not sent to the server.",
-          )}
-        </p>
       </div>
       {tool ? (
         <>
