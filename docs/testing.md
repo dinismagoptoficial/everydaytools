@@ -12,7 +12,7 @@ python -m pytest -q
 python -m ruff check app tests scripts
 ```
 
-Cobrem autenticação, sessões, CSRF, permissões e IDOR, sanitização de nomes, limites de upload e quota, retenção e limpeza depois de reinício, atribuição da fila, equidade entre utilizadores, eliminação imediata, limites de extração de arquivos, validação exacta de formato, lotes com um ficheiro mau, nova conversão dentro da retenção e nomes de saída. Cada teste usa uma base de dados e um diretório de tarefas temporários. A instalação real não é tocada.
+Cobrem autenticação, sessões, CSRF, permissões e IDOR, sanitização de nomes, limites de upload e quota, retenção e limpeza depois de reinício, atribuição da fila, equidade entre utilizadores, eliminação imediata, limites de extração de arquivos, validação exacta de formato, lotes com um ficheiro mau, nova conversão dentro da retenção, nomes de saída, limpeza antes de partilhar, procura e ocultação de dados pessoais, envio pelo telemóvel e revogação de tokens. Cada teste usa uma base de dados e um diretório de tarefas temporários. A instalação real não é tocada.
 
 `tests/test_install.py` verifica o instalador sem root nem apt. As funções do `install.sh` são carregadas com `EVERYDAY_INSTALL_LIB_ONLY=1` e testadas contra ficheiros `/etc/os-release` reais de Linux Mint 21 e 22, LMDE 6, Ubuntu, Debian, Pop!_OS e Fedora. Confirma o repositório Docker de cada sistema (Mint 22 → `ubuntu noble`, LMDE 6 → `debian bookworm`), a avaliação do núcleo quanto ao Landlock, o anúncio mDNS do endereço atual, e que correr o instalador duas vezes preserva `data/`, `.env` e `backups/`.
 

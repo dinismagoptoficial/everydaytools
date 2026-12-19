@@ -25,6 +25,10 @@ To change the port, set `PORT=8080` in `.env` before starting. If Nginx Proxy Ma
 
 The first start builds the image and downloads the background removal model, so it needs internet. After that, conversions work offline.
 
+On a task page, **Send from the phone** shows a QR code. The phone must be on the same network. The link expires after 15 minutes. In **My account**, the **Shortcuts** tab creates a token for an iPhone shortcut. The value is shown once and can be revoked. Steps are in [docs/atalhos.md](docs/atalhos.md), in Portuguese.
+
+Compress to a size reports the final size, or fails if the limit is not reached. Clean before sharing removes metadata and writes a report. Scanning straightens the page and runs OCR. Personal-data search lists tax numbers, IBAN, citizen card numbers, email, phone and postcodes, and only removes what you confirm. IMAP intake stays off until an administrator configures it.
+
 ## Install with the script
 
 On Ubuntu, Debian, Linux Mint or LMDE, the installer sets up Docker, copies the project to `/opt/everyday-tools` and starts the services:
@@ -87,11 +91,12 @@ docker compose up -d --build --wait
 
 | Area | What it does |
 | --- | --- |
-| PDF | Merge, split, reorder, rotate, compress, protect, unlock, Portuguese and English OCR, convert to Word, PNG, JPG or WebP, extract text and images, fill forms, PDF/A, repair and linearize |
+| PDF | Merge, split, reorder, rotate, compress, protect, unlock, Portuguese and English OCR, convert to Word, PNG, JPG or WebP, extract text and images, fill forms, PDF/A, repair, linearize, personal-data search and confirmed redaction |
 | PDF editor | Text, images, visual signatures, drawing, highlights, underlining, page numbers, watermarks and permanent redaction |
 | Documents | Word, Excel, PowerPoint and OpenDocument to PDF; CSV, XLSX and ODS conversion |
-| Images | Conversion, compression, resizing, rotate, flip, crop, metadata removal, local background removal and manual mask adjustment |
+| Images | Conversion, compression, resizing, rotate, flip, crop, metadata removal, scan to a searchable PDF, local background removal and manual mask adjustment |
 | Video and audio | Conversion, compression, resolution, codecs, GIF, trim, frame extract, audio extraction, muting, Opus and volume normalisation |
+| Sharing | Compress to a size, clean metadata before sending, and saved recipes |
 | Archives | Create and extract ZIP, TAR, GZIP and 7z |
 | Everyday | QR and barcodes, passwords, passphrases, text, comparisons, units, percentages, age and timestamps |
 

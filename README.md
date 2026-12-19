@@ -25,7 +25,11 @@ Para mudar a porta, define `PORT=8080` no `.env` antes de arrancar. Se o Nginx P
 
 O primeiro arranque constrói a imagem e descarrega o modelo de remoção de fundo. Precisa de Internet. Depois as conversões funcionam offline.
 
-Na página da tarefa podes mostrar um código QR para o telemóvel enviar ficheiros para essa tarefa. Em **A minha conta**, o separador **Atalhos** cria um token para o atalho do iPhone. As instruções estão em [docs/atalhos.md](docs/atalhos.md). A leitura de uma caixa de correio fica desligada até um administrador a configurar.
+Na página da tarefa, **Enviar do telemóvel** mostra um código QR. O telemóvel tem de estar na mesma rede e abre uma página só para essa tarefa. O link expira em 15 minutos. Em **A minha conta**, o separador **Atalhos** cria um token para o atalho do iPhone. O valor aparece uma vez e podes revogá-lo. As instruções estão em [docs/atalhos.md](docs/atalhos.md).
+
+A compressão até um tamanho tenta ficar abaixo do limite e diz o tamanho final. Se não chegar lá, a tarefa falha com essa indicação. **Limpar antes de partilhar** tira metadados e deixa um relatório. A digitalização endireita a página, limpa-a e passa o OCR. A procura de dados pessoais lista NIF, IBAN, cartão de cidadão, e-mail, telefone e código postal. Só remove o que confirmares.
+
+A leitura de uma caixa IMAP fica desligada. Um administrador liga-a em `/api/admin/imap`, com servidor, palavra-passe, pasta e lista de remetentes. Cada remetente tem de ser o e-mail de uma conta. O anexo entra na fila dessa conta. A resposta não leva o ficheiro.
 
 ## Instalar com o script
 
@@ -97,11 +101,12 @@ O `reset --hard` deita fora commits locais que não estejam no remoto. Contas e 
 
 | Área | Ferramentas |
 | --- | --- |
-| PDF | Juntar, dividir, ordenar, rodar, comprimir, proteger, desbloquear, OCR em português e inglês, converter para Word, PNG, JPG ou WebP, extrair texto e imagens, preencher formulários, PDF/A, reparação e linearização |
+| PDF | Juntar, dividir, ordenar, rodar, comprimir, proteger, desbloquear, OCR em português e inglês, converter para Word, PNG, JPG ou WebP, extrair texto e imagens, preencher formulários, PDF/A, reparação, linearização, procura de dados pessoais e ocultação do que confirmares |
 | Editor PDF | Texto, imagens, assinatura visual, desenho, realce, sublinhado, numeração, marca de água e ocultação permanente |
 | Documentos | Word, Excel, PowerPoint e OpenDocument para PDF; conversão entre CSV, XLSX e ODS |
-| Imagens | Conversão, compressão, dimensões, rotação, espelho, recorte, remoção de metadados e remoção de fundo com modelo local e ajuste manual da máscara |
+| Imagens | Conversão, compressão, dimensões, rotação, espelho, recorte, remoção de metadados, digitalização para PDF pesquisável e remoção de fundo com modelo local e ajuste manual da máscara |
 | Vídeo e áudio | Conversão, compressão, resolução, codecs, GIF, corte, fotograma, extração de áudio, vídeo sem som, Opus e normalização de volume |
+| Partilha | Comprimir até um tamanho, limpar metadados antes de enviar, e receitas guardadas |
 | Arquivos | Criar e extrair ZIP, TAR, GZIP e 7z |
 | Dia a dia | QR e códigos de barras, palavras-passe, frases-passe, texto, comparação, unidades, percentagens, idade e timestamps |
 

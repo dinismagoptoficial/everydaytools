@@ -28,6 +28,10 @@ O SMTP pode ser preenchido no setup ou mais tarde em Administração. Os valores
 
 Só o serviço web envia correio. Os conversores não recebem credenciais SMTP nem rede. O link de recuperação serve uma vez e expira em 30 minutos. Mudar a palavra-passe invalida as outras sessões. Não há envio de documentos por e-mail.
 
+## Caixa de entrada opcional
+
+A leitura IMAP fica desligada. Precisa de Internet para chegar à caixa. O processamento continua no servidor. Um administrador configura-a com `PUT /api/admin/imap`: servidor, porta, utilizador, palavra-passe, pasta, lista de remetentes separados por vírgula e a operação a correr. A palavra-passe fica cifrada com a mesma chave do SMTP. Só entram mensagens de remetentes da lista cujo e-mail coincide com uma conta ativa. O serviço web verifica a caixa de minuto a minuto, aceita no máximo 5 mensagens de cada vez e marca-as como lidas. A resposta confirma a receção e não anexa o resultado.
+
 ## Restauro
 
 1. Para os serviços com `docker compose stop web worker`.
