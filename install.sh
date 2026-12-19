@@ -160,7 +160,12 @@ if (( need_engine || need_compose )); then
 fi
 # Containers carry FFmpeg, LibreOffice, OCR and the background-removal model, so
 # nothing else is installed on this machine.
-systemctl enable --now docker
+if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
+  systemctl enable --now docker
+elif ! docker info >/dev/null 2>&1; then
+  echo 'Docker is installed but not running, and systemd is not available to start it.' >&2
+  exit 1
+fi
 
 docker_group_added=''
 if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]] && id -u "$SUDO_USER" >/dev/null 2>&1; then
@@ -251,6 +256,7 @@ suffix=""; [[ "$port" == 80 ]] || suffix=":$port"
 
 if [[ -n "$ip" ]]; then
   # Linux Mint and most desktop systems already run Avahi; only fill in what is missing.
+  if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
   if ! command -v avahi-publish-address >/dev/null 2>&1 || ! systemctl cat avahi-daemon.service >/dev/null 2>&1; then
     apt-get install -y avahi-daemon avahi-utils libnss-mdns
   fi
@@ -297,6 +303,7 @@ UNIT
   systemctl daemon-reload
   systemctl enable everyday-tools-mdns
   systemctl restart everyday-tools-mdns
+  fi
 fi
 
 # Compose already waited for the containers' own healthchecks; this confirms the
