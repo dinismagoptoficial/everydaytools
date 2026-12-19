@@ -55,7 +55,7 @@ def edit(admin_client, annotations):
         json={"operation": "pdf_edit", "options": {"annotations": annotations}},
     )
     folder = finish(jid)
-    return render_page(folder / "output" / "edited.pdf", 0, scale=1.5)
+    return render_page(next((folder / "output").glob("*.pdf")), 0, scale=1.5)
 
 
 def test_original_page_holds_the_picture_where_it_was_drawn(admin_client):

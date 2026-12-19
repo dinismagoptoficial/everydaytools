@@ -35,9 +35,18 @@ DEFAULTS = {
     "smtp_public_url": os.getenv("PUBLIC_URL", ""),
 }
 JOB_TIMEOUT = int(os.getenv("JOB_TIMEOUT_SECONDS", "900"))
+CLASS_TIMEOUT = {
+    "LIGHT": int(os.getenv("LIGHT_TIMEOUT_SECONDS", "180")),
+    "MEDIUM": int(os.getenv("MEDIUM_TIMEOUT_SECONDS", "600")),
+    "HEAVY": int(os.getenv("HEAVY_TIMEOUT_SECONDS", str(JOB_TIMEOUT))),
+}
 MAX_OUTPUT = int(os.getenv("MAX_OUTPUT_MB", "1024")) * 1024**2
 MAX_EXTRACT = int(os.getenv("MAX_EXTRACT_MB", "512")) * 1024**2
 MAX_PAGES = int(os.getenv("MAX_PDF_PAGES", "500"))
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 SESSION_SECONDS = 7 * 86400
+
+
+def job_timeout(cls):
+    return min(JOB_TIMEOUT, CLASS_TIMEOUT.get(cls, JOB_TIMEOUT))
 

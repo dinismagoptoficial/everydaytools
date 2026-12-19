@@ -39,11 +39,31 @@ def choice(options, key, default, allowed):
     return value
 
 
-def command(args):
+def report_progress(folder, progress, detail=""):
+    (folder / "progress.json").write_text(json.dumps({"progress": int(progress), "detail": str(detail)[:80]}), encoding="utf-8")
+
+
+def sanitize_log(text):
+    cleaned = "".join(ch if 32 <= ord(ch) < 127 or ch in "\n\t" else "?" for ch in (text or ""))
+    return cleaned[-800:]
+
+
+def command(args, stdin=None, log_path=None, ok=(0,)):
     # Never pass a shell; all callers use allowlisted executables and bounded arguments.
-    result = subprocess.run([str(a) for a in args], stdin=subprocess.DEVNULL,
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=config.JOB_TIMEOUT)
-    if result.returncode not in (0,):
+    kwargs = {"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}
+    result = subprocess.run([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            timeout=config.JOB_TIMEOUT, **kwargs)
+    log = sanitize_log((result.stderr or b"").decode("utf-8", "replace") + (result.stdout or b"").decode("utf-8", "replace"))
+    if log_path is not None and log:
+        log_path.write_text(log, encoding="utf-8")
+    if result.returncode not in ok:
+        lowered = log.lower()
+        if "password" in lowered:
+            raise ValueError("pdf_password")
+        if "invalid data" in lowered or "corrupt" in lowered or "error while decoding" in lowered:
+            raise ValueError("damaged_file")
+        if "unknown encoder" in lowered or "unsupported codec" in lowered:
+            raise ValueError("unsupported_codec")
         raise ValueError("conversion_failed")
 
 
@@ -57,10 +77,23 @@ def open_image(path):
         image = Image.open(io.BytesIO(raw))
     else:
         image = Image.open(path)
-    with image:
-        if image.width * image.height > Image.MAX_IMAGE_PIXELS:
-            raise ValueError("image_too_large")
-        return ImageOps.exif_transpose(image)
+    if image.width * image.height > Image.MAX_IMAGE_PIXELS:
+        image.close()
+        raise ValueError("image_too_large")
+    return ImageOps.exif_transpose(image)
+
+
+def image_frames(path):
+    with Image.open(path) as source:
+        count = getattr(source, "n_frames", 1) or 1
+        if count > 300:
+            raise ValueError("too_many_pages")
+        for index in range(count):
+            source.seek(index)
+            frame = ImageOps.exif_transpose(source.copy())
+            if frame.width * frame.height > Image.MAX_IMAGE_PIXELS:
+                raise ValueError("image_too_large")
+            yield index, frame, count
 
 
 def svg_dimensions(path):
@@ -93,7 +126,11 @@ def write_image(image, dest, fmt, quality=80):
             image = image.convert("RGB")
     clean = Image.new(image.mode, image.size)
     clean.paste(image)
-    clean.save(dest, format=fmt, quality=int(quality), optimize=True)
+    if fmt == "PNG":
+        level = max(0, min(9, round((100 - int(quality)) / 11)))
+        clean.save(dest, format=fmt, compress_level=level)
+    else:
+        clean.save(dest, format=fmt, quality=int(quality), optimize=True)
 
 
 @lru_cache(maxsize=1)
@@ -157,18 +194,23 @@ def background(image):
     return output
 
 
+def detected_image_ext(path):
+    if path.suffix == ".svg":
+        return "png"
+    with Image.open(path) as source:
+        return {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "AVIF": "avif"}.get((source.format or "").upper(), "png")
+
+
 def image_jobs(paths, output, op, options):
-    default = "png" if op == "image_background" else "original" if op in {"image_compress", "image_metadata"} else "webp"
+    default = "png" if op == "image_background" else "original" if op in {"image_compress", "image_metadata", "image_rotate", "image_flip", "image_crop"} else "webp"
     selected = choice(options, "format", default, {"original", "jpg", "png", "webp", "avif"})
     if op == "image_background":
         selected = "png"
+    quality = number(options, "quality", 95 if op == "image_metadata" else 80, 1, 100)
     for i, path in enumerate(paths):
-        fmt = selected
-        if fmt == "original":
-            # Keep the format the person uploaded whenever it is one we can write back.
-            source = {"jpeg": "jpg"}.get(path.suffix.lstrip(".").lower(), path.suffix.lstrip(".").lower())
-            fmt = source if source in {"jpg", "png", "webp", "avif"} else "png"
-        with open_image(path) as im:
+        frames = list(image_frames(path)) if path.suffix != ".svg" else [(0, open_image(path), 1)]
+        for frame_index, im, total in frames:
+            fmt = selected if selected != "original" else detected_image_ext(path)
             if op == "image_background":
                 im = background(im)
                 editor = output.parent / "editor"
@@ -187,9 +229,23 @@ def image_jobs(paths, output, op, options):
                 width = int(number(options, "width", 1920, 1, 12000))
                 height = int(number(options, "height", 1080, 1, 12000))
                 im.thumbnail((width, height), Image.Resampling.LANCZOS)
-            # Stripping metadata always re-encodes, so it defaults to a near-transparent quality.
-            write_image(im, output / f"image-{i + 1}.{fmt}", fmt,
-                        number(options, "quality", 95 if op == "image_metadata" else 80, 1, 100))
+            if op == "image_rotate":
+                angle = int(choice(options, "angle", 90, {90, 180, 270}))
+                im = im.rotate(-angle, expand=True)
+            if op == "image_flip":
+                direction = choice(options, "direction", "horizontal", {"horizontal", "vertical"})
+                im = ImageOps.mirror(im) if direction == "horizontal" else ImageOps.flip(im)
+            if op == "image_crop":
+                left = int(number(options, "left", 0, 0, 20000))
+                top = int(number(options, "top", 0, 0, 20000))
+                right = int(number(options, "right", im.width, 1, 20000))
+                bottom = int(number(options, "bottom", im.height, 1, 20000))
+                if not (0 <= left < right <= im.width and 0 <= top < bottom <= im.height):
+                    raise ValueError("invalid_option")
+                im = im.crop((left, top, right, bottom))
+            suffix = f"-{frame_index + 1}" if total > 1 else ""
+            write_image(im, output / f"image-{i + 1}{suffix}.{fmt}", fmt, quality)
+            im.close()
 
 
 def page_selection(value, count):
@@ -410,24 +466,46 @@ def edit_pdf(reader, path, output, options):
 
 def pdf_jobs(paths, output, op, options):
     if op == "images_pdf":
+        paper = choice(options, "paper", "a4", {"a4", "letter", "fit"})
+        orientation = choice(options, "orientation", "auto", {"auto", "portrait", "landscape"})
+        margin = number(options, "margin", 36, 0, 144)
+        sizes = {"a4": (595.27, 841.89), "letter": (612, 792)}
         c = canvas.Canvas(str(output / "images.pdf"))
         for path in paths:
-            with open_image(path) as im:
-                width, height = im.size
-                scale = min(1, 14400 / max(width, height))
-                width, height = width * scale, height * scale
-                c.setPageSize((width, height))
-                c.drawImage(ImageReader(im), 0, 0, width, height, mask="auto")
+            frames = list(image_frames(path)) if path.suffix != ".svg" else [(0, open_image(path), 1)]
+            for _, im, _ in frames:
+                if paper == "fit":
+                    width, height = im.size
+                    scale = min(1, 14400 / max(width, height))
+                    page = (width * scale, height * scale)
+                    c.setPageSize(page)
+                    c.drawImage(ImageReader(im), 0, 0, page[0], page[1], mask="auto")
+                else:
+                    page_w, page_h = sizes[paper]
+                    landscape = orientation == "landscape" or (orientation == "auto" and im.width > im.height)
+                    if landscape:
+                        page_w, page_h = page_h, page_w
+                    c.setPageSize((page_w, page_h))
+                    box_w, box_h = max(1, page_w - 2 * margin), max(1, page_h - 2 * margin)
+                    scale = min(box_w / im.width, box_h / im.height)
+                    draw_w, draw_h = im.width * scale, im.height * scale
+                    c.drawImage(ImageReader(im), (page_w - draw_w) / 2, (page_h - draw_h) / 2, draw_w, draw_h, mask="auto")
                 c.showPage()
+                im.close()
         c.save()
         return
     target = output / "document.pdf"
     if op == "pdf_repair":
-        password_file = output.parent / "qpdf-password"
-        password_file.write_text(str(options.get("password", "")), encoding="utf-8")
-        result = subprocess.run(["qpdf", "--password-file=" + str(password_file), str(paths[0]), str(target)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
-        if result.returncode not in (0, 3):
-            raise ValueError("conversion_failed")
+        password = str(options.get("password", "")).encode("utf-8")
+        command(["qpdf", "--password-file=-", str(paths[0]), str(target)], stdin=password + b"\n", log_path=output.parent / "converter.log", ok=(0, 3))
+        pdf_reader(target, options)
+        return
+    if op == "pdf_linearize":
+        password = str(options.get("password", "")).encode("utf-8")
+        args = ["qpdf", "--linearize"]
+        if password:
+            args += ["--password-file=-"]
+        command(args + [str(paths[0]), str(target)], stdin=(password + b"\n") if password else None, log_path=output.parent / "converter.log", ok=(0, 3))
         pdf_reader(target, options)
         return
     reader = pdf_reader(paths[0], options)
@@ -473,8 +551,13 @@ def pdf_jobs(paths, output, op, options):
                  "-sOutputFile=" + str(target), source_path])
         return
     if op in {"pdf_ocr", "pdf_archive"}:
-        args = ["ocrmypdf", "--skip-text", "--jobs", "1", "--output-type", "pdfa-2" if op == "pdf_archive" else "pdf", "-l", "por+eng", source_path, target]
-        command(args)
+        language = choice(options, "language", "por+eng", {"por", "eng", "por+eng"})
+        args = ["ocrmypdf", "--jobs", "1", "--output-type", "pdfa-2" if op == "pdf_archive" else "pdf", "-l", language]
+        if options.get("force_ocr"):
+            args.append("--force-ocr")
+        else:
+            args.append("--skip-text")
+        command(args + [source_path, target], log_path=output.parent / "converter.log")
         return
     writer = PdfWriter()
     if op == "pdf_merge":
@@ -536,17 +619,110 @@ def pdf_jobs(paths, output, op, options):
     writer.write(target)
 
 
+def decode_csv(path, encoding):
+    raw = path.read_bytes()
+    codec = {"utf-8": "utf-8", "utf-8-sig": "utf-8-sig", "latin-1": "latin-1", "cp1252": "cp1252"}[encoding]
+    return raw.decode(codec)
+
+
 def office_jobs(paths, output, op, options):
     fmt = "pdf" if op == "office_pdf" else choice(options, "format", "xlsx", {"xlsx", "csv", "ods"})
+    encoding = choice(options, "encoding", "utf-8", {"utf-8", "utf-8-sig", "latin-1", "cp1252"})
+    separator = choice(options, "separator", ",", {",", ";", "\t"})
+    split_sheets = bool(options.get("split_sheets")) and fmt == "csv"
     profile = output.parent / "office-profile"
+    log_path = output.parent / "converter.log"
     for i, path in enumerate(paths):
         work = output.parent / f"office-{i}"
         work.mkdir()
-        command(["libreoffice", "-env:UserInstallation=" + profile.as_uri(), "--headless", "--nologo", "--nodefault", "--nolockcheck", "--convert-to", fmt, "--outdir", work, path])
+        source = path
+        if path.suffix == ".csv":
+            text = decode_csv(path, encoding)
+            source = work / "source.csv"
+            source.write_text(text, encoding="utf-8")
+        convert = fmt
+        if fmt == "csv":
+            convert = "csv:Text - txt - csv (StarCalc):44,34,76"
+        command(["libreoffice", "-env:UserInstallation=" + profile.as_uri(), "--headless", "--nologo", "--nodefault", "--nolockcheck", "--convert-to", convert, "--outdir", work, source], log_path=log_path)
         produced = list(work.glob("*." + fmt))
+        if split_sheets and path.suffix in {".xlsx", ".ods", ".xls"}:
+            book = work / "book.xlsx"
+            if path.suffix != ".xlsx":
+                command(["libreoffice", "-env:UserInstallation=" + profile.as_uri(), "--headless", "--nologo", "--nodefault", "--nolockcheck", "--convert-to", "xlsx", "--outdir", work, source], log_path=log_path)
+                produced_xlsx = list(work.glob("*.xlsx"))
+                if len(produced_xlsx) != 1:
+                    raise ValueError("conversion_failed")
+                book = produced_xlsx[0]
+            else:
+                book = path
+            sheets = xlsx_sheets(book)
+            if not sheets:
+                raise ValueError("conversion_failed")
+            for index, (name, rows) in enumerate(sheets, start=1):
+                dest = output / f"sheet-{i+1}-{index}.csv"
+                with dest.open("w", encoding=encoding if encoding != "utf-8-sig" else "utf-8-sig", newline="") as handle:
+                    for row in rows:
+                        handle.write(separator.join(csv_escape(cell, separator) for cell in row) + "\n")
+            continue
         if len(produced) != 1:
             raise ValueError("conversion_failed")
-        shutil.move(str(produced[0]), output / f"document-{i+1}.{fmt}")
+        dest = output / f"document-{i+1}.{fmt}"
+        if fmt == "csv":
+            text = produced[0].read_text(encoding="utf-8", errors="replace")
+            if separator != ",":
+                text = text.replace(",", separator)
+            dest.write_text(text, encoding="utf-8-sig" if encoding == "utf-8-sig" else encoding)
+        else:
+            shutil.move(str(produced[0]), dest)
+
+
+def csv_escape(value, separator):
+    text = "" if value is None else str(value)
+    if any(ch in text for ch in (separator, '"', "\n", "\r")):
+        return '"' + text.replace('"', '""') + '"'
+    return text
+
+
+def xlsx_sheets(path):
+    import zipfile
+    from defusedxml import ElementTree
+    ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+            for item in root.findall("m:si", ns):
+                shared.append("".join(node.text or "" for node in item.findall(".//m:t", ns)))
+        workbook = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+        sheets = []
+        for sheet in workbook.findall("m:sheets/m:sheet", ns)[:40]:
+            title = sheet.get("name") or "Sheet"
+            rel = sheet.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id")
+            target = "xl/worksheets/sheet1.xml"
+            rels = "xl/_rels/workbook.xml.rels"
+            if rel and rels in names:
+                rel_root = ElementTree.fromstring(archive.read(rels))
+                for node in rel_root:
+                    if node.get("Id") == rel:
+                        target = "xl/" + node.get("Target", "worksheets/sheet1.xml").lstrip("/")
+                        break
+            if target not in names or ".." in target:
+                continue
+            xml = ElementTree.fromstring(archive.read(target))
+            rows = []
+            for row in xml.findall("m:sheetData/m:row", ns)[:5000]:
+                values = []
+                for cell in row.findall("m:c", ns)[:60]:
+                    kind = cell.get("t")
+                    raw = cell.find("m:v", ns)
+                    text = raw.text if raw is not None and raw.text else ""
+                    if kind == "s" and text.isdigit() and int(text) < len(shared):
+                        text = shared[int(text)]
+                    values.append(text)
+                rows.append(values)
+            sheets.append((title, rows))
+        return sheets
 
 
 def media_jobs(paths, output, op, options):
@@ -555,13 +731,15 @@ def media_jobs(paths, output, op, options):
         args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-threads", threads, "-filter_threads", threads, "-filter_complex_threads", threads,
                 "-protocol_whitelist", "file,pipe", "-i", path, "-map_metadata", "-1", "-threads", threads]
         if op.startswith("audio"):
-            fmt = choice(options, "format", "mp3", {"mp3", "wav", "flac", "aac", "m4a", "ogg"})
+            fmt = choice(options, "format", "mp3", {"mp3", "wav", "flac", "aac", "m4a", "ogg", "opus"})
             args += ["-vn"]
             bitrate = int(number(options, "bitrate", 192, 32, 320))
             if fmt == "ogg":
                 # libvorbis refuses fixed bitrates that its sample rate cannot carry,
                 # so low rate sources are encoded on the quality scale instead.
                 args += ["-c:a", "libvorbis", "-q:a", str(min(10, max(0, round((bitrate - 64) / 32 + 2))))]
+            elif fmt == "opus":
+                args += ["-c:a", "libopus", "-b:a", str(bitrate) + "k"]
             elif fmt not in {"wav", "flac"}:
                 args += ["-b:a", str(bitrate) + "k"]
             if op == "audio_normalize":
@@ -598,7 +776,16 @@ def media_jobs(paths, output, op, options):
                 args += ["-c:a", "libopus" if fmt == "webm" else "aac", "-b:a", "128k"]
             if fmt == "mp4":
                 args += ["-movflags", "+faststart", "-pix_fmt", "yuv420p"]
-        command(args + [output / f"media-{i+1}.{fmt}"])
+        if op in {"video_trim", "audio_trim"}:
+            start = number(options, "start", 0, 0, 24 * 3600)
+            duration = number(options, "duration", 10, 0.2, 24 * 3600)
+            args += ["-ss", str(start), "-t", str(duration)]
+        if op == "video_frame":
+            at = number(options, "start", 0, 0, 24 * 3600)
+            fmt = choice(options, "format", "jpg", {"jpg", "png", "webp"})
+            args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", str(at),
+                    "-protocol_whitelist", "file,pipe", "-i", path, "-frames:v", "1", "-map_metadata", "-1"]
+        command(args + [output / f"media-{i+1}.{fmt}"], log_path=output.parent / "converter.log")
 
 
 def archive_member(name):
@@ -746,6 +933,7 @@ def process(row, folder):
         office_jobs(paths, output, op, options)
     elif op.startswith(("video_", "audio_")):
         media_jobs(paths, output, op, options)
+        report_progress(folder, 90, "encoding")
     elif op.startswith("archive_"):
         archive_jobs(paths, output, op, options, files)
     else:
@@ -753,9 +941,38 @@ def process(row, folder):
     produced = sorted(p for p in output.iterdir() if p.is_file())
     if not produced:
         raise ValueError("conversion_failed")
+    rename_outputs(produced, files, output)
+    produced = sorted(p for p in output.iterdir() if p.is_file())
     if len(produced) > 1:
         with zipfile.ZipFile(output / "all-files.zip", "w", compression=zipfile.ZIP_DEFLATED) as z:
             for p in produced:
                 z.write(p, p.name)
     outputs = [{"path": p.name, "name": p.name, "size": p.stat().st_size} for p in sorted(output.iterdir()) if p.is_file()]
+    report_progress(folder, 100, "done")
     (folder / "result.json").write_text(json.dumps(outputs), encoding="utf-8")
+
+
+def rename_outputs(produced, files, output):
+    from .filenames import safe_name
+    if not files:
+        return
+    original = safe_name(files[0]["name"])
+    stem = Path(original).stem or "ficheiro"
+    if len(produced) == 1:
+        source = produced[0]
+        if source.suffix == ".gz":
+            dest_name = original if original.lower().endswith(".gz") else original + ".gz"
+        else:
+            dest_name = f"{stem}{source.suffix}"
+        dest = output / dest_name
+        if dest != source:
+            if dest.exists():
+                dest.unlink()
+            source.rename(dest)
+        return
+    for index, path in enumerate(produced, start=1):
+        dest = output / f"{stem}-{index}{path.suffix}"
+        if dest != path:
+            if dest.exists():
+                dest.unlink()
+            path.rename(dest)

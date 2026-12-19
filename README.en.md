@@ -87,11 +87,11 @@ docker compose up -d --build --wait
 
 | Area | What it does |
 | --- | --- |
-| PDF | Merge, split, reorder, rotate, compress, protect, unlock, Portuguese and English OCR, convert to Word, PNG, JPG or WebP, extract text and images, fill forms, PDF/A and repair |
+| PDF | Merge, split, reorder, rotate, compress, protect, unlock, Portuguese and English OCR, convert to Word, PNG, JPG or WebP, extract text and images, fill forms, PDF/A, repair and linearize |
 | PDF editor | Text, images, visual signatures, drawing, highlights, underlining, page numbers, watermarks and permanent redaction |
 | Documents | Word, Excel, PowerPoint and OpenDocument to PDF; CSV, XLSX and ODS conversion |
-| Images | Conversion, compression, resizing, metadata removal, local background removal and manual mask adjustment |
-| Video and audio | Conversion, compression, resolution, codecs, GIF, audio extraction, muting and volume normalisation |
+| Images | Conversion, compression, resizing, rotate, flip, crop, metadata removal, local background removal and manual mask adjustment |
+| Video and audio | Conversion, compression, resolution, codecs, GIF, trim, frame extract, audio extraction, muting, Opus and volume normalisation |
 | Archives | Create and extract ZIP, TAR, GZIP and 7z |
 | Everyday | QR and barcodes, passwords, passphrases, text, comparisons, units, percentages, age and timestamps |
 
@@ -136,7 +136,7 @@ sudo bash update.sh
 docker compose ps
 ```
 
-Backups contain accounts, preferences and configuration. They leave out documents, jobs and sessions. HTTPS, SMTP and restore steps are in [the operations guide](docs/operations.md), in Portuguese.
+Backups contain accounts, preferences, configuration and `secret.key` when it exists. They leave out documents, jobs and sessions. HTTPS, SMTP and restore steps are in [the operations guide](docs/operations.md), in Portuguese.
 
 Editable limits start in `.env`. After setup, change retention, quotas, registration and concurrency in **Administration**. Container resources stay in `.env`. SMTP can also be set in the admin panel.
 

@@ -37,7 +37,8 @@ def configuration(db=None):
     prefs = settings(db)
     values = {key: prefs.get(key, "") for key in FIELDS}
     values["smtp_port"] = int(values["smtp_port"] or 587)
-    values["password_set"] = bool(prefs.get("smtp_password"))
+    from .secrets import decrypt_secret
+    values["password_set"] = bool(decrypt_secret(prefs.get("smtp_password") or ""))
     return values
 
 
@@ -237,8 +238,9 @@ def send(message, installation):
         if not (prefs.get("smtp_host") and prefs.get("smtp_from")):
             return
         message["From"] = formataddr((clean_header(installation), prefs["smtp_from"]))
+        from .secrets import decrypt_secret
         args = (prefs["smtp_host"], int(prefs.get("smtp_port") or 587), prefs.get("smtp_security") or "starttls",
-                prefs.get("smtp_user") or "", prefs.get("smtp_password") or "", message)
+                prefs.get("smtp_user") or "", decrypt_secret(prefs.get("smtp_password") or ""), message)
         threading.Thread(target=attempt, args=args, daemon=True).start()
     except Exception:
         logger.exception("email message could not be queued")

@@ -28,10 +28,7 @@ test("edit existing PDF text and pictures on desktop and mobile", async ({
         fs.readFile(path.resolve("e2e/fixtures/editable.pdf")),
       ),
     });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: /Editar PDF/ })
-    .click();
+  await page.getByRole("button", { name: /Editar PDF/ }).click();
 
   const editor = page.getByRole("dialog", { name: "Editar PDF" });
   await expect(editor.locator(".rendering")).toHaveCount(0, {

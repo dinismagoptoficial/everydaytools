@@ -17,6 +17,7 @@ Everyday Tools source is MIT licensed. Dependencies and system programs keep the
 | py7zr | LGPL-2.1 | Bounded archive IO; https://github.com/miurahr/py7zr |
 | python-magic / libmagic | MIT / BSD | File identification; https://github.com/ahupp/python-magic |
 | filelock | Unlicense | Cross-process coordination; https://github.com/tox-dev/filelock |
+| cryptography | Apache-2.0 or BSD-3-Clause | AES-GCM for stored SMTP secrets; https://github.com/pyca/cryptography |
 | React, Vite, diff, qrcode, @scure/bip39 | MIT | Local web application and utilities |
 | TypeScript | Apache-2.0 | Build tooling |
 | PDF.js | Apache-2.0 | Browser PDF preview; https://github.com/mozilla/pdf.js |

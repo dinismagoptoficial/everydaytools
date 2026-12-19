@@ -2,6 +2,8 @@ import os
 from pathlib import Path
 
 CLASS_MEMORY_MB = {"LIGHT": 96, "MEDIUM": 384, "HEAVY": 768}
+CLASS_RESERVE_FLOOR = {"LIGHT": 16 * 1024**2, "MEDIUM": 48 * 1024**2, "HEAVY": 96 * 1024**2}
+CLASS_RESERVE_FACTOR = {"LIGHT": 2, "MEDIUM": 3, "HEAVY": 3}
 
 
 def processing_budget_mb():
@@ -23,3 +25,10 @@ def has_capacity(db, cls):
     active = sum(row["n"] for row in rows)
     reserved = sum(CLASS_MEMORY_MB[row["class"]] * row["n"] for row in rows)
     return active < int(os.getenv("MAX_ACTIVE_JOBS", "6")) and reserved + CLASS_MEMORY_MB[cls] <= processing_budget_mb()
+
+
+def reserve_bytes(size, cls="LIGHT"):
+    from . import config
+    factor = CLASS_RESERVE_FACTOR.get(cls, 3)
+    floor = CLASS_RESERVE_FLOOR.get(cls, 48 * 1024**2)
+    return min(config.MAX_OUTPUT, max(size * factor, floor)) + size

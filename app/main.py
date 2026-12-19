@@ -7,6 +7,7 @@ import shutil
 import time
 import unicodedata
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import urlparse
 from typing import Literal
 
@@ -85,11 +86,15 @@ async def protections(request, call_next):
     response.headers.update({
         "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
         "Permissions-Policy": "camera=(self), microphone=(), geolocation=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Resource-Policy": "same-origin",
         # 'wasm-unsafe-eval' is required by the bundled PDF.js image decoders; no remote origin is allowed.
         "Content-Security-Policy": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
     })
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, private"
+    if config.COOKIE_SECURE or request.url.scheme == "https":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
@@ -278,10 +283,11 @@ def setup(body: Setup, request: Request, response: Response):
         db.execute("UPDATE settings SET value=? WHERE key='default_language'", (json.dumps(body.language),))
         db.execute("INSERT OR REPLACE INTO user_preferences VALUES (?,?,?)", (uid, "", body.language))
         if body.smtp:
+            from .secrets import encrypt_secret
             for key, value in mail_settings_values(body.smtp).items():
                 db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, json.dumps(value)))
             db.execute("INSERT OR REPLACE INTO settings VALUES ('smtp_password',?)",
-                       (json.dumps(body.smtp.password),))
+                       (json.dumps(encrypt_secret(body.smtp.password)),))
         for key, value in (("legal_version", body.legal_version), ("legal_reviewed_at", time.time())):
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, json.dumps(value)))
         security.new_session(db, response, uid, request)
@@ -477,7 +483,7 @@ def create_job(body: UploadSpec, user=Depends(security.session)):
             pending = db.execute("SELECT count(*) FROM jobs WHERE user_id=? AND state IN ('PENDING','PROCESSING')", (user["id"],)).fetchone()[0]
             if pending >= prefs["max_pending"]:
                 raise HTTPException(429, "pending_limit")
-            budget = storage.check_quota(db, size, prefs)
+            budget = storage.check_quota(db, size, prefs, "MEDIUM")
             now = time.time()
             db.execute("INSERT INTO jobs (id,user_id,created,expires,files,reserved) VALUES (?,?,?,?,?,?)",
                        (uid, user["id"], now, now + prefs["retention_minutes"] * 60, json.dumps(files), budget))
@@ -497,6 +503,7 @@ async def upload(job_id: str, index: int, request: Request, user=Depends(securit
     guard = storage.lock(job_id)
     await run_in_threadpool(guard.acquire)
     failed = False
+    path = None
     try:
         with connect() as db:
             row = storage.owned_job(db, job_id, user["id"])
@@ -504,6 +511,8 @@ async def upload(job_id: str, index: int, request: Request, user=Depends(securit
         if files[index]["uploaded"] or row["ready"]:
             raise HTTPException(409, "invalid_state")
         path = storage.job_dir(job_id) / "input" / f"{index}.{files[index]['ext']}"
+        if path.exists():
+            path.unlink()
         count = 0
         # Allow for a slow home network: roughly 1 MB/s, with a generous floor.
         async with asyncio.timeout(max(180, files[index]["size"] // (1024**2))):
@@ -521,16 +530,28 @@ async def upload(job_id: str, index: int, request: Request, user=Depends(securit
             raise HTTPException(400, "incomplete_upload")
         await run_in_threadpool(storage.validate_file, path, files[index]["ext"])
         files[index]["uploaded"] = True
+        files[index].pop("error", None)
         with connect(True) as db:
             storage.owned_job(db, job_id, user["id"])
             db.execute("UPDATE jobs SET files=? WHERE id=?", (json.dumps(files), job_id))
+            storage.remember_bytes(db, count)
+    except HTTPException as exc:
+        failed = True
+        if path is not None and path.exists():
+            path.unlink(missing_ok=True)
+        files[index]["uploaded"] = False
+        files[index]["error"] = exc.detail if isinstance(exc.detail, str) else "invalid_file"
+        with connect(True) as db:
+            if db.execute("SELECT 1 FROM jobs WHERE id=? AND deleting=0", (job_id,)).fetchone():
+                db.execute("UPDATE jobs SET files=? WHERE id=?", (json.dumps(files), job_id))
+        raise
     except BaseException:
         failed = True
         raise
     finally:
         await run_in_threadpool(guard.release)
-        if failed:
-            await run_in_threadpool(storage.delete_job, job_id)
+        if failed and not storage.job_dir(job_id).exists():
+            pass
     return {"ok": True}
 
 
@@ -553,7 +574,7 @@ def run(job_id: str, body: RunSpec, user=Depends(security.session)):
         with connect(True) as db:
             row = storage.owned_job(db, job_id, user["id"])
             files = json.loads(row["files"])
-            if row["state"] not in ("PENDING", "FAILED", "CANCELLED") or row["running"] or (row["state"] == "PENDING" and row["ready"]) or not all(f["uploaded"] for f in files):
+            if row["state"] not in ("PENDING", "FAILED", "CANCELLED", "COMPLETED") or row["running"] or (row["state"] == "PENDING" and row["ready"]) or not all(f["uploaded"] for f in files):
                 raise HTTPException(409, "invalid_state")
             pending = db.execute("SELECT count(*) FROM jobs WHERE user_id=? AND state IN ('PENDING','PROCESSING')", (user["id"],)).fetchone()[0]
             if row["state"] != "PENDING" and pending >= settings(db)["max_pending"]:
@@ -562,9 +583,18 @@ def run(job_id: str, body: RunSpec, user=Depends(security.session)):
                 raise HTTPException(400, "unsupported_operation")
             if sum(f["size"] for f in files) > 20 * 1024**2 and cls == "LIGHT":
                 cls = "MEDIUM"
+            from .resources import reserve_bytes
+            size = sum(f["size"] for f in files)
+            needed = reserve_bytes(size, cls)
+            extra = max(0, needed - row["reserved"])
+            if extra:
+                prefs_now = settings(db)
+                reserved_total = db.execute("SELECT coalesce(sum(reserved),0) FROM jobs").fetchone()[0]
+                if reserved_total + extra > prefs_now["max_storage_mb"] * 1024**2:
+                    raise HTTPException(507, "storage_full")
             db.execute("""UPDATE jobs SET operation=?,options=?,class=?,ready=1,state='PENDING',
-                          error=NULL,outputs='[]',started=NULL,finished=NULL WHERE id=?""",
-                       (body.operation, json.dumps(body.options), cls, job_id))
+                          error=NULL,outputs='[]',started=NULL,finished=NULL,progress=0,detail='',reserved=? WHERE id=?""",
+                       (body.operation, json.dumps(body.options), cls, max(needed, row["reserved"]), job_id))
     return {"ok": True}
 
 
@@ -604,8 +634,42 @@ def cancel(job_id: str, user=Depends(security.session)):
     return {"ok": True}
 
 
+@app.get("/api/jobs/{job_id}/preview/{kind}/{index}")
+def preview_asset(job_id: str, kind: Literal["original", "output"], index: int, user=Depends(security.session)):
+    with connect() as db:
+        row = storage.owned_job(db, job_id, user["id"])
+    files = json.loads(row["files"])
+    if kind == "original":
+        if index < 0 or index >= len(files) or not files[index]["uploaded"]:
+            raise HTTPException(404, "not_found")
+        source = storage.job_dir(job_id) / "input" / f"{index}.{files[index]['ext']}"
+        ext = files[index]["ext"]
+        download_name = files[index]["name"]
+    else:
+        outputs = json.loads(row["outputs"])
+        if row["state"] != "COMPLETED" or index < 0 or index >= len(outputs):
+            raise HTTPException(404, "not_found")
+        source = storage.local_file(storage.job_dir(job_id) / "output", outputs[index]["path"])
+        ext = Path(outputs[index]["name"]).suffix.lstrip(".").lower()
+        download_name = outputs[index]["name"]
+    if ext not in {"heic", "heif", "tiff", "tif"}:
+        return DownloadResponse(source.parent, source.name, filename=download_name)
+    from io import BytesIO
+    from PIL import Image, ImageOps
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+    with Image.open(source) as image:
+        frame = ImageOps.exif_transpose(image)
+        frame.thumbnail((1600, 1600))
+        buffer = BytesIO()
+        frame.convert("RGB").save(buffer, format="JPEG", quality=85)
+    from fastapi.responses import Response
+    return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store, private"})
+
+
 @app.get("/api/jobs/{job_id}/original/{index}")
 def original(job_id: str, index: int, user=Depends(security.session)):
+    security.rate_limit("download:" + user["id"], 120, 60)
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
     files = json.loads(row["files"])
@@ -617,6 +681,7 @@ def original(job_id: str, index: int, user=Depends(security.session)):
 
 @app.get("/api/jobs/{job_id}/download/{index}")
 def download(job_id: str, index: int, user=Depends(security.session)):
+    security.rate_limit("download:" + user["id"], 120, 60)
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
     outputs = json.loads(row["outputs"])
@@ -805,7 +870,8 @@ def admin_mail_save(body: MailSettings, user=Depends(security.admin)):
             db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, json.dumps(value)))
         # An empty field keeps the stored password; it is never sent back to the browser.
         if body.password:
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('smtp_password',?)", (json.dumps(body.password),))
+            from .secrets import encrypt_secret
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('smtp_password',?)", (json.dumps(encrypt_secret(body.password)),))
         elif not body.host:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('smtp_password','\"\"')")
     return {"ok": True}
@@ -825,7 +891,8 @@ def admin_mail_test(body: MailSettings, request: Request, user=Depends(security.
                               prefs["installation_name"])
     message["From"] = mail.formataddr((mail.clean_header(prefs["installation_name"]), sender))
     try:
-        mail.deliver(host, body.port, body.security, body.user.strip(), body.password or prefs["smtp_password"] or "", message)
+        from .secrets import decrypt_secret
+        mail.deliver(host, body.port, body.security, body.user.strip(), body.password or decrypt_secret(prefs.get("smtp_password") or ""), message)
     except Exception:
         raise HTTPException(502, "smtp_failed") from None
     return {"ok": True}

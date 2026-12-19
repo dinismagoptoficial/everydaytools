@@ -12,6 +12,10 @@ mkdir -p "$backup_dir"
 work_dir="$(mktemp -d "$backup_dir/.backup-XXXXXX")"
 trap 'rm -rf -- "$work_dir"' EXIT
 docker compose exec -T web python scripts/export_database.py > "$work_dir/database.sqlite3"
+if docker compose exec -T web test -f /data/database/secret.key; then
+  docker compose exec -T web cat /data/database/secret.key > "$work_dir/secret.key"
+  chmod 600 "$work_dir/secret.key"
+fi
 cp compose.yaml "$work_dir/compose.yaml"
 if [[ -f .env ]]; then cp .env "$work_dir/.env"; fi
 archive="$backup_dir/everyday-tools-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"

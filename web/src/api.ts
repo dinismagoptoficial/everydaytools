@@ -42,8 +42,10 @@ export type Job = {
   operation: string;
   class: string;
   error?: string;
+  progress?: number;
+  detail?: string;
   queue_ahead?: number;
-  files: { name: string; size: number; ext: string; uploaded: boolean }[];
+  files: { name: string; size: number; ext: string; uploaded: boolean; error?: string }[];
   outputs: { name: string; size: number; path: string }[];
 };
 export type FeedbackType = "BUG" | "FEATURE" | "OTHER";

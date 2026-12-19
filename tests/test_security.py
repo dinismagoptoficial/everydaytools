@@ -107,14 +107,19 @@ def test_upload_size_mime_and_allowlist(admin_client):
     assert admin_client.post("/api/jobs", json={"files": [{"name": "file.pdf", "size": 300 * 1024**2}]}).status_code == 413
     jid = admin_client.post("/api/jobs", json={"files": [{"name": "file.pdf", "size": 4}]}).json()["id"]
     assert admin_client.put(f"/api/jobs/{jid}/files/0", content=b"MZ!!").status_code == 400
-    assert not storage.job_dir(jid).exists()
-    assert admin_client.get("/api/jobs").json() == []
+    job = admin_client.get(f"/api/jobs/{jid}").json()
+    assert job["files"][0]["uploaded"] is False
+    assert job["files"][0]["error"] == "invalid_file"
+    assert storage.job_dir(jid).exists()
+    assert not (storage.job_dir(jid) / "input" / "0.pdf").exists()
 
 
 def test_stream_overrun_cleans_all(admin_client):
     jid = admin_client.post("/api/jobs", json={"files": [{"name": "file.pdf", "size": 5}]}).json()["id"]
     assert admin_client.put(f"/api/jobs/{jid}/files/0", content=b"%PDF-EXTRA").status_code == 413
-    assert not storage.job_dir(jid).exists()
+    job = admin_client.get(f"/api/jobs/{jid}").json()
+    assert job["files"][0]["uploaded"] is False
+    assert not (storage.job_dir(jid) / "input" / "0.pdf").exists()
 
 
 def test_quota_before_accepting_upload(admin_client):
@@ -260,7 +265,11 @@ def test_smtp_password_is_never_returned(admin_client):
     assert admin_client.get("/api/admin/smtp").json()["settings"]["password_set"] is True
     with connect() as db:
         stored = db.execute("SELECT value FROM settings WHERE key='smtp_password'").fetchone()[0]
-    assert json.loads(stored) == "app-specific-secret"
+    from app.secrets import decrypt_secret
+    stored_value = json.loads(stored)
+    assert stored_value != "app-specific-secret"
+    assert stored_value.startswith("enc:v1:")
+    assert decrypt_secret(stored_value) == "app-specific-secret"
 
 
 def test_recovery_needs_a_configured_sender(client):

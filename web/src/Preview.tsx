@@ -15,7 +15,7 @@ import { fileSize, type Job } from "./api";
 import { useText } from "./i18n";
 import type { SheetPreview } from "./spreadsheet";
 
-const IMAGES = ["png", "jpg", "jpeg", "webp", "avif", "gif", "bmp"];
+const IMAGES = ["png", "jpg", "jpeg", "webp", "avif", "gif", "bmp", "heic", "heif", "tiff", "svg"];
 const VIDEOS = ["mp4", "webm", "mkv", "mov"];
 const AUDIO = ["mp3", "wav", "ogg", "m4a", "aac", "flac"];
 const TEXT = ["txt", "md"];
@@ -170,7 +170,11 @@ export default function Preview({
       setLoading(false);
       return;
     }
-    fetch(path, { signal: controller.signal, credentials: "same-origin" })
+    const previewPath =
+      ["heic", "heif", "tiff"].includes(output.name.split(".").pop()?.toLowerCase() || "")
+        ? `/api/jobs/${job.id}/preview/${original ? "original" : "output"}/${output.index}`
+        : path;
+    fetch(previewPath, { signal: controller.signal, credentials: "same-origin" })
       .then((response) =>
         response.ok
           ? response.arrayBuffer()

@@ -111,7 +111,7 @@ def test_pdf_redaction_removes_underlying_text(admin_client, pdf_bytes):
     jid = upload(admin_client, pdf_bytes)
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_edit', 'options': {'annotations': [{'page': 1, 'type': 'redact', 'x': 0, 'y': 0, 'w': 1, 'h': .5}]}})
     folder = finish(jid)
-    pdf = PdfReader(folder / 'output' / 'edited.pdf')
+    pdf = PdfReader(next((folder / 'output').glob('*.pdf')))
     assert len(pdf.pages) == 2
     assert 'Private text' not in (pdf.pages[0].extract_text() or '')
     assert 'Second page' in pdf.pages[1].extract_text()
@@ -122,7 +122,7 @@ def test_pdf_protection(admin_client, pdf_bytes):
     jid = upload(admin_client, pdf_bytes)
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_protect', 'options': {'new_password': 'secret123'}})
     folder = finish(jid)
-    pdf = PdfReader(folder / 'output' / 'document.pdf')
+    pdf = PdfReader(next((folder / 'output').glob('*.pdf')))
     assert pdf.is_encrypted
     assert pdf.decrypt('wrong') == 0
     assert pdf.decrypt('secret123') > 0
@@ -138,7 +138,7 @@ def test_image_metadata_removed(admin_client):
     jid = upload(admin_client, buf.getvalue(), 'photo.jpg')
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'image_metadata', 'options': {'format': 'jpg'}})
     folder = finish(jid)
-    with Image.open(folder / 'output' / 'image-1.jpg') as result:
+    with Image.open(folder / 'output' / 'photo.jpg') as result:
         assert not result.getexif()
         assert result.size == (64, 32)
 
@@ -171,7 +171,7 @@ def test_background_result_keeps_private_editor_assets(admin_client, monkeypatch
         assert matte.mode == 'L'
         assert matte.getpixel((5, 5)) == 0
         assert matte.getpixel((40, 5)) == 255
-    with Image.open(folder / 'output' / 'image-1.png') as result:
+    with Image.open(folder / 'output' / 'person.png') as result:
         assert result.getpixel((5, 5))[:3] == (255, 255, 255)
 
     assert admin_client.get(f'/api/jobs/{jid}/matte/0/mask').status_code == 200
@@ -234,7 +234,7 @@ def test_page_numbers_follow_the_output_order(admin_client, pdf_bytes):
     jid = upload(admin_client, pdf_bytes)
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_number', 'options': {'pages': '2'}})
     folder = finish(jid)
-    pdf = PdfReader(folder / 'output' / 'document.pdf')
+    pdf = PdfReader(next((folder / 'output').glob('*.pdf')))
     assert len(pdf.pages) == 1
     text = pdf.pages[0].extract_text()
     assert 'Second page' in text and '1' in text
@@ -246,7 +246,7 @@ def test_metadata_removal_keeps_the_original_format(admin_client):
     jid = upload(admin_client, buf.getvalue(), 'photo.jpg')
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'image_metadata'})
     folder = finish(jid)
-    assert [p.name for p in folder.glob('output/*')] == ['image-1.jpg']
+    assert [p.name for p in folder.glob('output/*')] == ['photo.jpg']
 
 
 def test_gzip_extraction_recovers_the_inner_name(admin_client, tmp_path):
@@ -273,7 +273,7 @@ def test_filled_form_values_have_appearance_streams(admin_client):
     jid = upload(admin_client, buf.getvalue(), 'form.pdf')
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_forms', 'options': {'fields': {'name': 'Everyday'}}})
     folder = finish(jid)
-    result = PdfReader(folder / 'output' / 'document.pdf')
+    result = PdfReader(next((folder / 'output').glob('*.pdf')))
     assert result.get_fields()['name']['/V'] == 'Everyday'
     widget = result.pages[0]['/Annots'][0].get_object()
     assert b'Everyday' in widget['/AP']['/N'].get_data()
@@ -295,7 +295,7 @@ def test_existing_text_is_covered_and_rewritten(admin_client, pdf_bytes):
          'text': 'Texto substituido', 'size': 12, 'background': '#ffffff', 'color': '#000000'},
     ]}})
     folder = finish(jid)
-    pages = PdfReader(folder / 'output' / 'edited.pdf').pages
+    pages = PdfReader(next((folder / 'output').glob('*.pdf'))).pages
     first = pages[0].extract_text() or ''
     assert 'Texto substituido' in first
     assert 'Private text on first page' not in first
@@ -311,8 +311,9 @@ def test_replacement_shrinks_text_that_would_overflow(admin_client, pdf_bytes):
     ]}})
     folder = finish(jid)
     # A 40pt run that long would spill off the page; it must still land inside.
-    assert (folder / 'output' / 'edited.pdf').stat().st_size > 0
-    assert 'demasiado longa' in (PdfReader(folder / 'output' / 'edited.pdf').pages[0].extract_text() or '')
+    edited = next((folder / 'output').glob('*.pdf'))
+    assert edited.stat().st_size > 0
+    assert 'demasiado longa' in (PdfReader(edited).pages[0].extract_text() or '')
 
 
 def test_replacement_rejects_a_bogus_cover_colour(admin_client, pdf_bytes):

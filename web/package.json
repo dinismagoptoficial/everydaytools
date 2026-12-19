@@ -14,7 +14,7 @@
     "@scure/bip39": "^2.0.1",
     "@zxing/browser": "^0.1.5",
     "diff": "^8.0.2",
-    "dompurify": "^3.4.15",
+    "dompurify": "^3.5.1",
     "fflate": "^0.8.3",
     "jsbarcode": "^3.12.3",
     "lucide-react": "^0.577.0",

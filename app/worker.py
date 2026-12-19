@@ -76,12 +76,33 @@ def start_converter(jid):
             if key.startswith("SMTP_"):
                 env.pop(key)
         env.update({"OMP_NUM_THREADS": os.getenv("PROCESS_THREADS", "2"), "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "PYTHONUNBUFFERED": "1"})
-        return subprocess.Popen([sys.executable, "-m", "app.run_job", jid], env=env,
+        command = [sys.executable, "-m", "app.run_job", jid]
+        if os.name != "nt":
+            prefix = []
+            if shutil.which("nice"):
+                prefix += ["nice", "-n", "10"]
+            if shutil.which("ionice"):
+                prefix += ["ionice", "-c2", "-n7"]
+            command = [*prefix, *command]
+        return subprocess.Popen(command, env=env,
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 start_new_session=os.name != "nt")
 
 
-def supervise(proc, jid, folder, reserved):
+def read_progress(folder):
+    path = folder / "progress.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        value = int(data.get("progress", 0))
+        detail = str(data.get("detail", ""))[:80]
+        return max(0, min(100, value)), detail
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return None
+
+
+def supervise(proc, jid, folder, reserved, cls):
     """Watch a running converter: cancellation, expiry, timeout and disk budget."""
     begin = time.monotonic()
     checked = 0.0
@@ -94,9 +115,14 @@ def supervise(proc, jid, folder, reserved):
                 error = "interrupted"
                 break
             elapsed = time.monotonic() - begin
-            if elapsed > config.JOB_TIMEOUT:
+            if elapsed > config.job_timeout(cls):
                 error = "timeout"
                 break
+            progress = read_progress(folder)
+            if progress:
+                with connect(True) as db:
+                    db.execute("UPDATE jobs SET progress=?, detail=? WHERE id=? AND state='PROCESSING'",
+                               (progress[0], progress[1], jid))
             # Walking the job tree is the expensive check, so it runs on a slower cadence.
             if elapsed - checked >= 2:
                 checked = elapsed
@@ -120,7 +146,7 @@ def execute(row):
             return
         # The lock is released while the converter runs so that deletion, cleanup and
         # uploads are never blocked behind a long conversion.
-        error = supervise(proc, jid, folder, row["reserved"])
+        error = supervise(proc, jid, folder, row["reserved"], row["class"])
         outputs, used = [], 0
         with storage.lock(jid, timeout=60):
             if folder.exists():
@@ -137,9 +163,14 @@ def execute(row):
                 else:
                     error = error or "conversion_failed"
                     if (folder / "error.json").exists() and error == "conversion_failed":
-                        error = json.loads((folder / "error.json").read_text(encoding="utf-8"))["code"]
+                        payload = json.loads((folder / "error.json").read_text(encoding="utf-8"))
+                        error = payload.get("code") or "conversion_failed"
+                        if payload.get("log"):
+                            print("job " + jid[:8] + " converter: " + payload["log"][:400], flush=True)
                 clear_work(folder, bool(outputs))
                 used = folder_size(folder)
+                with connect(True) as db:
+                    storage.reconcile_bytes(db)
             else:
                 error = error or "interrupted"
             # A finished job releases the unused part of its reservation; a failed one keeps
@@ -165,6 +196,15 @@ def execute(row):
     finally:
         with connect(True) as db:
             db.execute("UPDATE jobs SET running=0 WHERE id=?", (jid,))
+
+
+def recover_stuck():
+    limit = time.time() - config.JOB_TIMEOUT - 30
+    with connect() as db:
+        rows = db.execute("SELECT id FROM jobs WHERE state='PROCESSING' AND running=1 AND started IS NOT NULL AND started<?", (limit,)).fetchall()
+    for row in rows:
+        with connect(True) as db:
+            db.execute("UPDATE jobs SET state='FAILED',error='timeout',options='{}' WHERE id=? AND state='PROCESSING'", (row[0],))
 
 
 def recover():
@@ -212,6 +252,7 @@ def main():
                     while row := claim(cls):
                         futures.append(pool.submit(execute, row))
                 if now - last_clean > 30 and (cleanup_future is None or cleanup_future.done()):
+                    recover_stuck()
                     last_clean = now
                     if cleanup_future is not None:
                         try:

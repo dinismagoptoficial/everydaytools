@@ -3872,3 +3872,90 @@ select {
     transform: none;
   }
 }
+
+/* Institutional conversion layout: type, rows, no lift or glass. */
+:root {
+  font-size: 16px;
+}
+body {
+  font-size: 16px;
+  line-height: 1.5;
+}
+h1 {
+  font-size: 32px;
+  letter-spacing: -0.6px;
+}
+small,
+.job-info > p,
+.job-info > strong,
+.expiry,
+.job-status small,
+.state,
+.tool-copy p,
+.dropzone p,
+.upload-limit,
+.retention-note,
+.search-box input,
+.filter-tabs button,
+.language,
+.account small,
+.breadcrumb,
+.nav-item {
+  font-size: 13px;
+}
+.tool-copy h3,
+.dropzone h2 {
+  font-size: 16px;
+}
+.tool-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-top: 1px solid var(--line);
+}
+.tool-card {
+  min-height: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 16px 4px;
+  box-shadow: none;
+  transform: none;
+}
+.tool-card:hover:not(:disabled) {
+  background: #fafafa;
+  border-color: var(--line);
+  box-shadow: none;
+  transform: none;
+}
+.tool-icon,
+.drop-symbol,
+.tool-arrow {
+  display: none;
+}
+.modal-backdrop {
+  backdrop-filter: none;
+  animation: none;
+}
+.modal,
+.job-row {
+  animation: none;
+}
+.task-page {
+  max-width: 760px;
+}
+.task-panel {
+  padding: 0;
+}
+.compatible-list button {
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 640px) {
+  .task-page {
+    max-width: none;
+  }
+  .dropzone {
+    min-height: 220px;
+  }
+}

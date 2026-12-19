@@ -76,22 +76,22 @@ test("setup, local tools, upload, conversion, download, deletion and mobile", as
   const fileName = `family-photo-${Date.now()}.png`;
   await page
     .locator("input[type=file]")
+    .first()
     .setInputFiles({ name: fileName, mimeType: "image/png", buffer: png });
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: /Converter imagem/ })
-    .click();
+  await expect(
+    page.getByRole("heading", {
+      name: "O que queres fazer com este ficheiro?",
+    }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /Converter imagem/ }).click();
   await page.getByLabel("Formato de saída").selectOption("jpg");
   await page.getByRole("button", { name: "Processar ficheiro" }).click();
-  await expect(
-    page.getByText("Concluído", { exact: true }).first(),
-  ).toBeVisible({ timeout: 60000 });
+  const photoRow = page.locator(".job-row").filter({ hasText: fileName });
+  await expect(photoRow.getByText("Concluído", { exact: true })).toBeVisible({
+    timeout: 60000,
+  });
   const downloadPromise = page.waitForEvent("download");
-  await page
-    .getByRole("link", { name: "Descarregar", exact: true })
-    .first()
-    .click();
+  await photoRow.getByRole("link", { name: "Descarregar", exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.jpg$/);
   expect(await download.failure()).toBeNull();
@@ -108,15 +108,12 @@ test("setup, local tools, upload, conversion, download, deletion and mobile", as
   const sheet = Buffer.from(
     "Name,Value,Notes,One,Two,Three,Four,Five,Six,Seven,Eight,Nine\nEveryday Tools,42,Spreadsheet preview,a,b,c,d,e,f,g,h,i\n",
   );
-  await page.locator("input[type=file]").setInputFiles({
+  await page.locator("input[type=file]").first().setInputFiles({
     name: sheetName,
     mimeType: "text/csv",
     buffer: sheet,
   });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: /Converter folha de cálculo/ })
-    .click();
+  await page.getByRole("button", { name: /Converter folha de cálculo/ }).click();
   await page.getByRole("button", { name: "Processar ficheiro" }).click();
   const sheetRow = page.locator(".job-row").filter({ hasText: sheetName });
   await expect(sheetRow.getByText("Concluído", { exact: true })).toBeVisible({

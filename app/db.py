@@ -30,6 +30,10 @@ def initialize():
     from filelock import FileLock
     with FileLock(str(config.TEMP / "migrations.lock"), timeout=60), connect() as db:
         db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA synchronous=NORMAL")
+        check = db.execute("PRAGMA integrity_check").fetchone()[0]
+        if check != "ok":
+            raise RuntimeError("database integrity check failed")
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version < 1:
             db.executescript("""
@@ -100,6 +104,12 @@ def initialize():
                 CREATE INDEX feedback_owner ON feedback(user_id, created DESC);
                 PRAGMA user_version=4;
             """)
+        if db.execute("PRAGMA user_version").fetchone()[0] < 5:
+            db.execute("ALTER TABLE jobs ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
+            db.execute("ALTER TABLE jobs ADD COLUMN detail TEXT NOT NULL DEFAULT ''")
+            db.execute("PRAGMA user_version=5")
+        from .secrets import migrate_smtp_password
+        migrate_smtp_password(db)
 
 
 def settings(db=None):

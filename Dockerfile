@@ -12,7 +12,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg libreoffice-writer libreoffice-calc libreoffice-impress ghostscript qpdf \
     ocrmypdf tesseract-ocr-por tesseract-ocr-eng libmagic1 libcairo2 fonts-dejavu-core \
-    fonts-liberation fontconfig ca-certificates tini \
+    fonts-liberation fontconfig ca-certificates tini util-linux \
+
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./

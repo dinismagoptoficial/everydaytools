@@ -26,10 +26,7 @@ test("preview, background image and manual mask editing", async ({ page }) => {
     mimeType: "image/png",
     buffer: picture,
   });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: /Remover fundo/ })
-    .click();
+  await page.getByRole("button", { name: /Remover fundo/ }).click();
   await page.getByRole("button", { name: "Processar ficheiro" }).click();
 
   const row = page.locator(".job-row").filter({ hasText: fileName });
@@ -37,7 +34,7 @@ test("preview, background image and manual mask editing", async ({ page }) => {
     timeout: 120_000,
   });
   await row.getByRole("button", { name: "Pré-visualizar" }).click();
-  const preview = page.getByRole("dialog", { name: /image-1\.png/ });
+  const preview = page.getByRole("dialog", { name: /mask-editor-.*\.png|image-1\.png/ });
   await expect(preview.locator(".preview-image")).toBeVisible();
   expect(
     (await new AxeBuilder({ page }).include(".preview-modal").analyze())
@@ -143,7 +140,9 @@ test("preview, background image and manual mask editing", async ({ page }) => {
   const downloadEvent = page.waitForEvent("download");
   await editor.getByRole("button", { name: "Descarregar PNG" }).click();
   const download = await downloadEvent;
-  expect(download.suggestedFilename()).toBe("image-1-editado.png");
+  expect(download.suggestedFilename()).toBe(
+    fileName.replace(/\.png$/i, "") + "-editado.png",
+  );
   const saved = await download.createReadStream();
   const chunks: Buffer[] = [];
   for await (const chunk of saved) chunks.push(Buffer.from(chunk));

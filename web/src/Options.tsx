@@ -10,12 +10,14 @@ export default function Options({
   initial,
   onClose,
   onRun,
+  page = false,
 }: {
   job: Job;
   tools: Tool[];
   initial?: string;
   onClose: () => void;
   onRun: () => void;
+  page?: boolean;
 }) {
   const t = useText(),
     copy = useToolCopy(),
@@ -76,16 +78,22 @@ export default function Options({
       </select>
     </label>
   );
+  const editor = selected === "pdf_edit";
+  const frame = page && !editor;
   return (
     <div
       className={
-        "modal-backdrop " + (selected === "pdf_edit" ? "editor-backdrop" : "")
+        frame
+          ? "task-page"
+          : "modal-backdrop " + (editor ? "editor-backdrop" : "")
       }
     >
       <section
-        className={"modal " + (selected === "pdf_edit" ? "editor-modal" : "")}
-        role="dialog"
-        aria-modal="true"
+        className={
+          frame ? "task-panel" : "modal " + (editor ? "editor-modal" : "")
+        }
+        role={frame ? "region" : "dialog"}
+        aria-modal={frame ? undefined : true}
         aria-labelledby="operation-title"
       >
         <header className="modal-head">
@@ -241,6 +249,96 @@ export default function Options({
                   "The image is written again without EXIF, GPS or other metadata. Lossy formats such as JPG are re-encoded at high quality.",
                 )}
               </p>
+            )}
+            {selected === "image_rotate" && (
+              <label>
+                {t("Rotação", "Rotation")}
+                <select
+                  value={options.angle ?? 90}
+                  onChange={(e) => update("angle", +e.target.value)}
+                >
+                  {[90, 180, 270].map((angle) => (
+                    <option key={angle} value={angle}>
+                      {angle}°
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {selected === "image_flip" &&
+              selectField(
+                "direction",
+                t("Direção", "Direction"),
+                ["horizontal", "vertical"],
+                "horizontal",
+                [t("Horizontal", "Horizontal"), t("Vertical", "Vertical")],
+              )}
+            {selected === "image_crop" && (
+              <div className="form-grid">
+                {(
+                  [
+                    ["left", t("Esquerda (px)", "Left (px)")],
+                    ["top", t("Topo (px)", "Top (px)")],
+                    ["right", t("Direita (px)", "Right (px)")],
+                    ["bottom", t("Fundo (px)", "Bottom (px)")],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label key={key}>
+                    {label}
+                    <input
+                      type="number"
+                      min={0}
+                      value={options[key] ?? ""}
+                      onChange={(e) => update(key, +e.target.value)}
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+            {selected === "images_pdf" && (
+              <>
+                {selectField(
+                  "paper",
+                  t("Papel", "Paper"),
+                  ["a4", "letter", "fit"],
+                  "a4",
+                  ["A4", "Letter", t("Tamanho da imagem", "Image size")],
+                )}
+                {selectField(
+                  "orientation",
+                  t("Orientação", "Orientation"),
+                  ["auto", "portrait", "landscape"],
+                  "auto",
+                  [
+                    t("Automática", "Automatic"),
+                    t("Vertical", "Portrait"),
+                    t("Horizontal", "Landscape"),
+                  ],
+                )}
+              </>
+            )}
+            {selected === "pdf_ocr" && (
+              <>
+                {selectField(
+                  "language",
+                  t("Língua do OCR", "OCR language"),
+                  ["por+eng", "por", "eng"],
+                  "por+eng",
+                  [
+                    t("Português e inglês", "Portuguese and English"),
+                    t("Português", "Portuguese"),
+                    t("Inglês", "English"),
+                  ],
+                )}
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(options.force_ocr)}
+                    onChange={(e) => update("force_ocr", e.target.checked)}
+                  />
+                  {t("Forçar OCR mesmo com texto", "Force OCR even if text exists")}
+                </label>
+              </>
             )}
             {selected === "image_resize" && (
               <div className="form-grid">
@@ -494,12 +592,38 @@ export default function Options({
                 />
               </label>
             )}
+            {(selected === "video_trim" || selected === "audio_trim" || selected === "video_frame") && (
+              <div className="form-grid">
+                <label>
+                  {t("Início (segundos)", "Start (seconds)")}
+                  <input
+                    type="number"
+                    min={0}
+                    value={options.start ?? 0}
+                    onChange={(e) => update("start", +e.target.value)}
+                  />
+                </label>
+                {selected !== "video_frame" && (
+                  <label>
+                    {t("Duração (segundos)", "Duration (seconds)")}
+                    <input
+                      type="number"
+                      min={0.2}
+                      value={options.duration ?? 10}
+                      onChange={(e) => update("duration", +e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+            {selected === "video_frame" &&
+              selectField("format", t("Formato de saída", "Output format"), ["jpg", "png", "webp"], "jpg")}
             {isAudio && (
               <>
                 {selectField(
                   "format",
                   t("Formato de saída", "Output format"),
-                  ["mp3", "wav", "flac", "aac", "m4a", "ogg"],
+                  ["mp3", "wav", "flac", "aac", "m4a", "ogg", "opus"],
                   "mp3",
                 )}
                 <label>
@@ -514,13 +638,38 @@ export default function Options({
                 </label>
               </>
             )}
-            {selected === "sheet_convert" &&
-              selectField(
-                "format",
-                t("Formato de saída", "Output format"),
-                ["xlsx", "csv", "ods"],
-                "xlsx",
-              )}
+            {selected === "sheet_convert" && (
+              <>
+                {selectField(
+                  "format",
+                  t("Formato de saída", "Output format"),
+                  ["xlsx", "csv", "ods"],
+                  "xlsx",
+                )}
+                {selectField(
+                  "encoding",
+                  t("Codificação", "Encoding"),
+                  ["utf-8", "utf-8-sig", "latin-1", "cp1252"],
+                  "utf-8",
+                  ["UTF-8", "UTF-8 BOM", "Latin-1", "Windows-1252"],
+                )}
+                {selectField(
+                  "separator",
+                  t("Separador", "Separator"),
+                  [",", ";", "\t"],
+                  ",",
+                  [t("Vírgula", "Comma"), t("Ponto e vírgula", "Semicolon"), t("Tabulação", "Tab")],
+                )}
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(options.split_sheets)}
+                    onChange={(e) => update("split_sheets", e.target.checked)}
+                  />
+                  {t("Um CSV por folha", "One CSV per sheet")}
+                </label>
+              </>
+            )}
             {selected === "archive_create" &&
               selectField(
                 "format",

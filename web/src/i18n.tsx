@@ -120,6 +120,12 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Tenta recuperar um ficheiro danificado.",
     "Try to recover a damaged file.",
   ],
+  pdf_linearize: [
+    "Optimizar PDF",
+    "Optimize PDF",
+    "Prepara o PDF para abrir mais depressa na web.",
+    "Prepare the PDF to open faster on the web.",
+  ],
   office_pdf: [
     "Documentos para PDF",
     "Documents to PDF",
@@ -162,6 +168,24 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Guarda uma imagem com fundo transparente.",
     "Save an image with a transparent background.",
   ],
+  image_rotate: [
+    "Rodar imagem",
+    "Rotate image",
+    "Roda a imagem 90, 180 ou 270 graus.",
+    "Rotate the image by 90, 180 or 270 degrees.",
+  ],
+  image_flip: [
+    "Espelhar imagem",
+    "Flip image",
+    "Espelha na horizontal ou na vertical.",
+    "Flip horizontally or vertically.",
+  ],
+  image_crop: [
+    "Recortar imagem",
+    "Crop image",
+    "Corta a imagem pelas margens indicadas.",
+    "Crop the image to the given edges.",
+  ],
   video_convert: [
     "Converter vídeo",
     "Convert video",
@@ -186,6 +210,18 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Guarda uma cópia do vídeo sem som.",
     "Save a silent copy of your video.",
   ],
+  video_trim: [
+    "Cortar vídeo",
+    "Trim video",
+    "Guarda só o intervalo que indicares.",
+    "Keep only the interval you choose.",
+  ],
+  video_frame: [
+    "Extrair fotograma",
+    "Extract frame",
+    "Guarda uma imagem a partir de um instante do vídeo.",
+    "Save a still image from a moment in the video.",
+  ],
   audio_extract: [
     "Extrair áudio",
     "Extract audio",
@@ -203,6 +239,12 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Normalize volume",
     "Ajusta o volume para ouvir com conforto.",
     "Adjust volume for comfortable listening.",
+  ],
+  audio_trim: [
+    "Cortar áudio",
+    "Trim audio",
+    "Guarda só o intervalo que indicares.",
+    "Keep only the interval you choose.",
   ],
   archive_create: [
     "Criar arquivo",
@@ -372,8 +414,16 @@ const errors: Record<string, [string, string]> = {
     "This format is not supported yet.",
   ],
   conversion_failed: [
-    "Não foi possível converter este ficheiro. Pode estar danificado ou utilizar uma variante não suportada.",
-    "This file could not be converted. It may be damaged or use an unsupported variant.",
+    "Não foi possível converter este ficheiro. Confirma o formato e tenta de novo, ou escolhe outra ferramenta.",
+    "This file could not be converted. Check the format and try again, or choose another tool.",
+  ],
+  damaged_file: [
+    "O ficheiro parece danificado ou incompleto. Exporta-o outra vez a partir do programa original.",
+    "The file looks damaged or incomplete. Export it again from the original program.",
+  ],
+  unsupported_codec: [
+    "Este ficheiro usa um codec que este servidor não consegue ler. Converte-o primeiro para MP4, MP3 ou WAV.",
+    "This file uses a codec this server cannot read. Convert it first to MP4, MP3 or WAV.",
   ],
   pdf_password: [
     "Introduz a palavra-passe correta do PDF. A nova palavra-passe deve ter pelo menos 6 caracteres.",

@@ -50,13 +50,43 @@ def owned_job(db, job_id, user_id):
     return dict(row)
 
 
-def used_space():
-    return sum(f.stat().st_size for f in config.JOBS.rglob("*") if f.is_file() and not f.is_symlink())
+def folder_bytes(folder):
+    if not folder.exists():
+        return 0
+    return sum(f.stat().st_size for f in folder.rglob("*") if f.is_file() and not f.is_symlink())
 
 
-def check_quota(db, size, prefs):
+def used_space(db=None):
+    if db is None:
+        with connect() as conn:
+            return used_space(conn)
+    row = db.execute("SELECT value FROM system WHERE key='jobs_bytes'").fetchone()
+    if row is not None:
+        return int(row[0])
+    total = folder_bytes(config.JOBS)
+    db.execute("INSERT OR REPLACE INTO system VALUES ('jobs_bytes', ?)", (total,))
+    return total
+
+
+def remember_bytes(db, delta):
+    current = used_space(db)
+    db.execute("INSERT OR REPLACE INTO system VALUES ('jobs_bytes', ?)", (max(0, current + int(delta)),))
+
+
+def reconcile_bytes(db=None):
+    total = folder_bytes(config.JOBS)
+    if db is None:
+        with connect(True) as conn:
+            conn.execute("INSERT OR REPLACE INTO system VALUES ('jobs_bytes', ?)", (total,))
+    else:
+        db.execute("INSERT OR REPLACE INTO system VALUES ('jobs_bytes', ?)", (total,))
+    return total
+
+
+def check_quota(db, size, prefs, cls="LIGHT"):
+    from .resources import reserve_bytes
     reserved = db.execute("SELECT coalesce(sum(reserved),0) FROM jobs").fetchone()[0]
-    budget = min(config.MAX_OUTPUT, max(size * 4, 128 * 1024**2)) + size
+    budget = reserve_bytes(size, cls)
     if reserved + budget > prefs["max_storage_mb"] * 1024**2:
         raise HTTPException(507, "storage_full")
     if shutil.disk_usage(config.JOBS).free - reserved - budget < prefs["min_free_mb"] * 1024**2:
@@ -90,10 +120,12 @@ def delete_job(job_id):
                 row = db.execute("SELECT running FROM jobs WHERE id=?", (job_id,)).fetchone()
             if row and row["running"]:
                 return False
+            removed = folder_bytes(folder) if folder.exists() else 0
             if folder.exists():
                 shutil.rmtree(folder)
             with connect(True) as db:
                 db.execute("DELETE FROM jobs WHERE id=?", (job_id,))
+                remember_bytes(db, -removed)
     except Timeout:
         return False
     # Leave lock inode in place until startup (unlinking a held POSIX lock can create two locks).
@@ -114,6 +146,7 @@ def cleanup():
     with connect() as db:
         db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         known = {r[0] for r in db.execute("SELECT id FROM jobs")}
+        reconcile_bytes()
     for folder in config.JOBS.iterdir():
         if re.fullmatch(r"[a-f0-9]{32}", folder.name) and folder.name not in known:
             try:
@@ -122,7 +155,10 @@ def cleanup():
                     with connect() as db:
                         exists = db.execute("SELECT 1 FROM jobs WHERE id=?", (folder.name,)).fetchone()
                     if not exists and folder.exists():
+                        removed = folder_bytes(folder)
                         shutil.rmtree(folder)
+                        with connect(True) as db:
+                            remember_bytes(db, -removed)
             except Timeout:
                 continue  # Busy right now; the next sweep removes it.
 
@@ -149,7 +185,17 @@ def validate_file(path: Path, ext: str):
                 raise HTTPException(413, "too_large")
             with zipfile.ZipFile(path) as z:
                 names = z.namelist()
-                valid = len(names) < 10000 and ("[Content_Types].xml" in names if ext in {"docx", "xlsx", "pptx"} else "mimetype" in names)
+                required = {
+                    "docx": "word/document.xml",
+                    "xlsx": "xl/workbook.xml",
+                    "pptx": "ppt/presentation.xml",
+                }
+                if ext in required:
+                    valid = len(names) < 10000 and "[Content_Types].xml" in names and required[ext] in names
+                elif ext in {"odt", "ods", "odp"}:
+                    valid = len(names) < 10000 and "mimetype" in names and "content.xml" in names
+                else:
+                    valid = len(names) < 10000
     elif ext in {"doc", "xls", "ppt"}:
         valid = header.startswith(bytes.fromhex("d0cf11e0a1b11ae1"))
     elif ext == "svg":
@@ -183,35 +229,50 @@ def validate_file(path: Path, ext: str):
         raise HTTPException(400, "invalid_file")
 
 
-MEDIA_FAMILIES = {
-    "jpg": "image/", "jpeg": "image/", "png": "image/", "heic": "image/", "heif": "image/",
-    "avif": "image/", "webp": "image/", "gif": "image/", "bmp": "image/", "tiff": "image/",
-    "mp4": "video/", "mov": "video/", "mkv": "video/", "webm": "video/", "avi": "video/",
-    "mp3": "audio/", "wav": "audio/", "flac": "audio/", "aac": "audio/", "m4a": "audio/", "ogg": "audio/",
+MEDIA_MIME = {
+    "jpg": {"image/jpeg"}, "jpeg": {"image/jpeg"}, "png": {"image/png"},
+    "gif": {"image/gif"}, "webp": {"image/webp"}, "bmp": {"image/bmp", "image/x-ms-bmp"},
+    "tiff": {"image/tiff"}, "avif": {"image/avif"},
+    "heic": {"image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"},
+    "heif": {"image/heif", "image/heic", "image/heif-sequence", "image/heic-sequence"},
+    "mp4": {"video/mp4"}, "mov": {"video/quicktime"}, "mkv": {"video/x-matroska"},
+    "webm": {"video/webm"}, "avi": {"video/x-msvideo", "video/avi", "video/msvideo"},
+    "mp3": {"audio/mpeg"}, "wav": {"audio/wav", "audio/x-wav", "audio/vnd.wave"},
+    "flac": {"audio/flac", "audio/x-flac"}, "aac": {"audio/aac", "audio/x-aac"},
+    "m4a": {"audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4"},
+    "ogg": {"audio/ogg", "application/ogg"},
+}
+IMAGE_FORMATS = {
+    "jpg": {"JPEG"}, "jpeg": {"JPEG"}, "png": {"PNG"}, "gif": {"GIF"}, "webp": {"WEBP"},
+    "bmp": {"BMP"}, "tiff": {"TIFF"}, "avif": {"AVIF"}, "heic": {"HEIF", "HEIC"}, "heif": {"HEIF", "HEIC"},
 }
 MEDIA_SIGNATURES = {"gz": [b"\x1f\x8b"], "7z": [b"7z\xbc\xaf\x27\x1c"], "mp3": [b"ID3", b"\xff"],
                     "flac": [b"fLaC"], "wav": [b"RIFF"], "ogg": [b"OggS"], "aac": [b"\xff"],
                     "mkv": [b"\x1aE\xdf\xa3"], "webm": [b"\x1aE\xdf\xa3"], "avi": [b"RIFF"]}
 
 
+def image_format_matches(path: Path, ext: str):
+    try:
+        import pillow_heif
+        from PIL import Image
+        pillow_heif.register_heif_opener()
+        with Image.open(path) as im:
+            return (im.format or "").upper() in IMAGE_FORMATS.get(ext, set())
+    except Exception:
+        return False
+
+
 def media_matches(path: Path, ext: str, header: bytes, mime):
     if mime is not None:
-        if ext == "m4a" and mime == "video/mp4":
+        if ext in MEDIA_MIME:
+            if mime not in MEDIA_MIME[ext]:
+                return False
+            if ext in IMAGE_FORMATS:
+                return image_format_matches(path, ext)
             return True
-        if ext in MEDIA_FAMILIES:
-            return mime.startswith(MEDIA_FAMILIES[ext])
         return mime in {"application/x-tar", "application/gzip", "application/x-gzip", "application/x-7z-compressed"}
-    # Without libmagic: identify images through their decoder, otherwise match explicit signatures.
-    # This mirrors what libmagic reports: the format, not the integrity of every chunk.
-    if ext in {"jpg", "jpeg", "png", "heic", "heif", "avif", "webp", "gif", "bmp", "tiff"}:
-        try:
-            import pillow_heif
-            from PIL import Image
-            pillow_heif.register_heif_opener()
-            with Image.open(path) as im:
-                return bool(im.format)
-        except Exception:
-            return False
+    if ext in IMAGE_FORMATS:
+        return image_format_matches(path, ext)
     if ext in {"mp4", "mov", "m4a"}:
         return header[4:8] in {b"ftyp", b"moov", b"mdat", b"wide"}
     if ext == "tar":
@@ -234,6 +295,9 @@ def local_file(folder: Path, name: str):
 def public_job(row):
     files = json.loads(row["files"])
     return {k: row[k] for k in ("id", "created", "expires", "state", "ready", "operation", "class", "error")} | {
-        "files": [{"name": f["name"], "size": f["size"], "ext": f["ext"], "uploaded": f.get("uploaded", False)} for f in files],
+        "files": [{"name": f["name"], "size": f["size"], "ext": f["ext"], "uploaded": f.get("uploaded", False),
+                   "error": f.get("error")} for f in files],
         "outputs": json.loads(row["outputs"]),
+        "progress": row["progress"] if "progress" in row.keys() else 0,
+        "detail": row["detail"] if "detail" in row.keys() else "",
     }

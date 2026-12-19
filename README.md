@@ -95,11 +95,11 @@ O `reset --hard` deita fora commits locais que não estejam no remoto. Contas e 
 
 | Área | Ferramentas |
 | --- | --- |
-| PDF | Juntar, dividir, ordenar, rodar, comprimir, proteger, desbloquear, OCR em português e inglês, converter para Word, PNG, JPG ou WebP, extrair texto e imagens, preencher formulários, PDF/A e reparação |
+| PDF | Juntar, dividir, ordenar, rodar, comprimir, proteger, desbloquear, OCR em português e inglês, converter para Word, PNG, JPG ou WebP, extrair texto e imagens, preencher formulários, PDF/A, reparação e linearização |
 | Editor PDF | Texto, imagens, assinatura visual, desenho, realce, sublinhado, numeração, marca de água e ocultação permanente |
 | Documentos | Word, Excel, PowerPoint e OpenDocument para PDF; conversão entre CSV, XLSX e ODS |
-| Imagens | Conversão, compressão, dimensões, remoção de metadados e remoção de fundo com modelo local e ajuste manual da máscara |
-| Vídeo e áudio | Conversão, compressão, resolução, codecs, GIF, extração de áudio, vídeo sem som e normalização de volume |
+| Imagens | Conversão, compressão, dimensões, rotação, espelho, recorte, remoção de metadados e remoção de fundo com modelo local e ajuste manual da máscara |
+| Vídeo e áudio | Conversão, compressão, resolução, codecs, GIF, corte, fotograma, extração de áudio, vídeo sem som, Opus e normalização de volume |
 | Arquivos | Criar e extrair ZIP, TAR, GZIP e 7z |
 | Dia a dia | QR e códigos de barras, palavras-passe, frases-passe, texto, comparação, unidades, percentagens, idade e timestamps |
 
@@ -144,7 +144,7 @@ sudo bash update.sh    # faz cópia, atualiza, reinicia e verifica
 docker compose ps      # estado dos serviços
 ```
 
-O backup inclui contas, preferências e configuração. Não inclui documentos, tarefas nem sessões. HTTPS, SMTP e restauro estão em [docs/operations.md](docs/operations.md).
+O backup inclui contas, preferências, configuração e a chave `secret.key` quando existe. Não inclui documentos, tarefas nem sessões. HTTPS, SMTP e restauro estão em [docs/operations.md](docs/operations.md).
 
 Os limites editáveis começam no `.env`. Depois do setup, retenção, quotas, registos e concorrência mudam-se em **Administração**. Recursos dos containers continuam no `.env`. O SMTP também se configura no painel de administração.
 

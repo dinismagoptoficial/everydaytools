@@ -80,6 +80,8 @@ services:
       retries: 3
   worker:
     <<: *common
+    tmpfs:
+      - /tmp:size=512m,mode=1777
     command: ["python", "-m", "app.worker"]
     network_mode: none
     depends_on:

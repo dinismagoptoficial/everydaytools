@@ -18,7 +18,7 @@ PUBLIC_URL=https://tools.exemplo.pt
 
 `BIND_ADDRESS=127.0.0.1` só serve quando o proxy corre na mesma máquina e consegue falar com localhost. Se o Nginx Proxy Manager estiver noutro container, publica a porta no IP da LAN ou na gateway do Docker e põe em `TRUSTED_PROXY_IPS` o IP real desse proxy. Nunca uses `TRUSTED_PROXY_IPS=*` numa porta aberta a clientes.
 
-O proxy deve enviar `Host`, `X-Forwarded-Proto` e `X-Forwarded-For`. Os cookies são HttpOnly e SameSite=Lax. O CSRF pede um token da sessão e o cabeçalho de pedido da aplicação. Não caches respostas `/api/` e não registes cookies, corpos ou tokens.
+O proxy deve enviar `Host`, `X-Forwarded-Proto` e `X-Forwarded-For`. Os cookies são HttpOnly e SameSite=Lax. O CSRF pede um token da sessão e o cabeçalho de pedido da aplicação. Não caches respostas `/api/` e não registes cookies, corpos ou tokens. Com `COOKIE_SECURE=true` ou HTTPS, a aplicação envia `Strict-Transport-Security`. No Nginx Proxy Manager, activa o certificado e o Force SSL no Proxy Host.
 
 O download suporta HTTP range. Evita buffering persistente de uploads no proxy. Se o ligares, os temporários ficam a cargo do proxy e precisam de limpeza.
 
@@ -31,9 +31,9 @@ Só o serviço web envia correio. Os conversores não recebem credenciais SMTP n
 ## Restauro
 
 1. Para os serviços com `docker compose stop web worker`.
-2. Extrai o backup para um diretório privado, confirma que contém `database.sqlite3` e ajusta o `.env` ao servidor novo.
-3. Arranca só o `init` para preparar o volume. Copia `database.sqlite3` para `/data/database/everyday.sqlite3` com um container temporário, o volume montado e os serviços parados. Apaga `everyday.sqlite3-wal` e `everyday.sqlite3-shm` antigos antes de substituir a base. São journals da base anterior.
-4. A base deve ficar com dono `10001:10001` e modo `0600`. Arranca com `docker compose up -d --wait`.
+2. Extrai o backup para um diretório privado, confirma que contém `database.sqlite3` e, se existir, `secret.key`. Ajusta o `.env` ao servidor novo.
+3. Arranca só o `init` para preparar o volume. Copia `database.sqlite3` para `/data/database/everyday.sqlite3` e `secret.key` para `/data/database/secret.key` com um container temporário, o volume montado e os serviços parados. Apaga `everyday.sqlite3-wal` e `everyday.sqlite3-shm` antigos antes de substituir a base. São journals da base anterior.
+4. A base e a chave devem ficar com dono `10001:10001` e modo `0600`. Arranca com `docker compose up -d --wait`. Sem a chave, a palavra-passe SMTP cifrada não pode ser lida.
 
 O restauro recupera contas e definições. Toda a gente volta a iniciar sessão. Os documentos não voltam, porque não entram no backup.
 
@@ -82,3 +82,5 @@ docker volume ls | grep everyday
 `docker compose ps` deve mostrar `web` e `worker` saudáveis. O `init` termina com sucesso. `/api/health` mostra a resposta da aplicação e se o supervisor falou há pouco. O disco continua a permitir downloads mesmo quando novos uploads são recusados por quota.
 
 Uma tarefa interrompida por reinício fica marcada como falhada e é limpa, sem repetição automática. O utilizador pode tentar de novo enquanto o original existir. A retenção não aumenta com conversão, download ou nova tentativa.
+
+Os timeouts por classe (`LIGHT_TIMEOUT_SECONDS`, `MEDIUM_TIMEOUT_SECONDS`, `HEAVY_TIMEOUT_SECONDS`) ficam no `.env`. A chave de cifra da palavra-passe SMTP é criada sozinha em `/data/database/secret.key` no primeiro arranque desta versão. Podes definir `EVERYDAY_SECRET_KEY` com 64 caracteres hexadecimais se quiseres controlar a chave. Guarda o backup completo, incluindo `secret.key`.

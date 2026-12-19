@@ -19,7 +19,6 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
   Upload,
   Video,
   X,
@@ -67,6 +66,12 @@ const PREVIEWABLE_ORIGINALS = new Set([
   "avif",
   "gif",
   "bmp",
+  "heic",
+  "heif",
+  "tiff",
+  "svg",
+  "xlsx",
+  "ods",
   "txt",
   "csv",
   "md",
@@ -264,7 +269,7 @@ function Application({
     if (matte && !jobs.some((j) => j.id === matte.job.id)) setMatte(undefined);
   }, [jobs, active, preview, matte]);
   useEffect(() => {
-    if (!active && !profile && !feedback && !confirmDelete && !preview && !matte)
+    if ((!active || page === "task") && !profile && !feedback && !confirmDelete && !preview && !matte)
       return;
     const previous = document.activeElement as HTMLElement;
     const root = dialogRef.current;
@@ -351,10 +356,19 @@ function Application({
         done += files[i].size;
       }
       setActive(await api(`/jobs/${id}`));
+      setPage("task");
       await refreshJobs();
     } catch (e) {
       setError((e as Error).message);
-      if (id) await api(`/jobs/${id}`, "DELETE").catch(() => {});
+      if (id) {
+        const current = await api<Job>(`/jobs/${id}`).catch(() => null);
+        if (current?.files.some((file) => file.uploaded)) {
+          setActive(current);
+          setPage("task");
+        } else {
+          await api(`/jobs/${id}`, "DELETE").catch(() => {});
+        }
+      }
     } finally {
       setUploading(null);
       if (input.current) input.current.value = "";
@@ -490,7 +504,7 @@ function Application({
         <div className="sidebar-scrim" onClick={() => setMobile(false)} />
       )}
       <aside
-        inert={Boolean(active || profile || feedback || confirmDelete || preview || matte)}
+        inert={Boolean((active && page !== "task") || profile || feedback || confirmDelete || preview || matte)}
         className={"sidebar " + (mobile ? "open" : "")}
       >
         <button className="brand" onClick={() => navigate("home")}>
@@ -586,7 +600,7 @@ function Application({
       </aside>
       <div
         className="workspace"
-        inert={Boolean(active || profile || feedback || confirmDelete || preview || matte)}
+        inert={Boolean((active && page !== "task") || profile || feedback || confirmDelete || preview || matte)}
       >
         <header className="topbar">
           <div className="breadcrumb">
@@ -628,6 +642,24 @@ function Application({
                 "Processing is temporarily unavailable. Queued files will wait for the service to return.",
               )}
             </div>
+          )}
+          {page === "task" && active && (
+            <Options
+              key={active.id}
+              job={active}
+              tools={tools}
+              initial={desired}
+              page
+              onClose={() => {
+                setActive(undefined);
+                navigate("home");
+              }}
+              onRun={() => {
+                setActive(undefined);
+                navigate("recent");
+                void refreshJobs();
+              }}
+            />
           )}
           {["home", "pdf", "convert"].includes(page) && (
             <>
@@ -706,10 +738,19 @@ function Application({
                     aria-label={t("Progresso do upload", "Upload progress")}
                   />
                 ) : (
-                  <button className="primary" onClick={() => pick()}>
-                    <Plus size={17} />
-                    {t("Escolher ficheiro", "Choose file")}
-                  </button>
+                  <div className="actions wrap">
+                    <button className="primary" onClick={() => pick()}>
+                      <Plus size={17} />
+                      {t("Escolher ficheiro", "Choose file")}
+                    </button>
+                    <button
+                      className="secondary"
+                      type="button"
+                      onClick={() => document.getElementById("camera-input")?.click()}
+                    >
+                      {t("Tirar fotografia", "Take a photo")}
+                    </button>
+                  </div>
                 )}
                 <span className="upload-limit">
                   {t("Até", "Up to")} {status.max_upload_mb} MB ·{" "}
@@ -772,10 +813,8 @@ function Application({
                 <div className="tool-grid">
                   {displayed.map((tool) => {
                     const Icon =
-                      tool.id === "image_background"
-                        ? Sparkles
-                        : groups.find((g) => g.id === group(tool))?.icon ||
-                          FileText;
+                      groups.find((g) => g.id === group(tool))?.icon ||
+                      FileText;
                     return (
                       <button
                         className="tool-card"
@@ -961,8 +1000,25 @@ function Application({
         ref={input}
         type="file"
         multiple
+        accept={
+          desired
+            ? tools
+                .find((tool) => tool.id === desired)
+                ?.extensions.map((ext) => "." + ext)
+                .join(",")
+            : undefined
+        }
         className="visually-hidden"
         tabIndex={-1}
+        onChange={(e) => void upload(Array.from(e.target.files || []))}
+      />
+      <input
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="visually-hidden"
+        tabIndex={-1}
+        id="camera-input"
         onChange={(e) => void upload(Array.from(e.target.files || []))}
       />
       {uploading !== null && !["home", "pdf", "convert"].includes(page) && (
@@ -1016,7 +1072,7 @@ function Application({
             />
           </Suspense>
         )}
-        {active && (
+        {active && page !== "task" && (
           <Options
             key={active.id}
             job={active}
@@ -1162,6 +1218,13 @@ function JobList({
               <small>
                 {t("À frente, aproximadamente:", "Approximately ahead:")}{" "}
                 {job.queue_ahead}
+              </small>
+            )}
+            {job.state === "PROCESSING" && (
+              <small aria-live="polite">
+                {job.detail
+                  ? job.detail
+                  : t("A processar neste servidor", "Processing on this server")}
               </small>
             )}
           </div>
