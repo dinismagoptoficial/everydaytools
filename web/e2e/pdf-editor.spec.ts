@@ -59,6 +59,12 @@ test("edit existing PDF text and pictures on desktop and mobile", async ({
   );
   await editor.getByRole("button", { name: "Desfazer" }).click();
   await expect(editor.locator(".text-run").first()).toBeVisible();
+  await editor.getByRole("button", { name: "Refazer" }).click();
+  await expect(editor.locator(".annotation-layer text")).toContainText(
+    "Texto corrigido",
+  );
+  await editor.getByRole("button", { name: "Desfazer" }).click();
+  await expect(editor.locator(".text-run").first()).toBeVisible();
 
   await editor.locator(".text-run").first().click();
   await editor.getByLabel("Substituir este texto").fill("Texto final");

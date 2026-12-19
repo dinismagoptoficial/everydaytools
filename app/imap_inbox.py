@@ -49,11 +49,14 @@ def handle_message(message, allow, operation, prefs):
     with connect(True) as db:
         if db.execute("SELECT 1 FROM mail_jobs WHERE message_id=?", (message_id,)).fetchone():
             return
-        user = db.execute("SELECT id FROM users WHERE email=? AND disabled=0", (sender,)).fetchone()
+        user = db.execute("""SELECT u.id, coalesce(p.language,'en') language FROM users u
+                             LEFT JOIN user_preferences p ON p.user_id=u.id
+                             WHERE u.email=? AND u.disabled=0""", (sender,)).fetchone()
         if not user:
             return
         db.execute("INSERT INTO mail_jobs VALUES (?,?)", (message_id, time.time()))
         user_id = user[0]
+        language = user[1]
     attachments = []
     for part in message.walk():
         filename = part.get_filename()
@@ -95,8 +98,12 @@ def handle_message(message, allow, operation, prefs):
     from .mail import send
     note = EmailMessage()
     note["To"] = sender
-    note["Subject"] = "Everyday Tools: ficheiros recebidos"
-    note.set_content("Os anexos entraram na fila. Entra na aplicação para descarregar o resultado. Os ficheiros não seguem neste e-mail.")
+    if language == "pt-PT":
+        note["Subject"] = "Everyday Tools: ficheiros recebidos"
+        note.set_content("Os anexos entraram na fila. Entra na aplicação para descarregar o resultado. Os ficheiros não seguem neste e-mail.")
+    else:
+        note["Subject"] = "Everyday Tools: files received"
+        note.set_content("The attachments are in the queue. Open the app to download the result. The files are not sent in this email.")
     send(note, prefs.get("installation_name") or "Everyday Tools")
 
 

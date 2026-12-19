@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useContext, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowDownToLine,
@@ -119,7 +119,6 @@ function Application({
     [tools, setTools] = useState<Tool[]>([]),
     [jobs, setJobs] = useState<Job[]>([]);
   const [search, setSearch] = useState(""),
-    [category, setCategory] = useState("all"),
     [menu, setMenu] = useState(false),
     [mobile, setMobile] = useState(false);
   const [error, setError] = useState(""),
@@ -317,7 +316,6 @@ function Application({
 
   function navigate(target: string) {
     setPage(target);
-    setCategory("all");
     setSearch("");
     setMobile(false);
     setMenu(false);
@@ -418,13 +416,18 @@ function Application({
     { id: "video", label: t("Vídeo", "Video"), icon: Video },
     { id: "audio", label: t("Áudio", "Audio"), icon: Music2 },
     { id: "archive", label: t("Arquivos", "Archives"), icon: FolderArchive },
+    { id: "share", label: t("Partilhar", "Share"), icon: FolderArchive },
   ];
   function group(tool: Tool) {
-    return tool.id === "images_pdf"
-      ? "pdf"
-      : tool.id === "sheet_convert"
-        ? "office"
-        : tool.id.split("_")[0];
+    if (tool.id === "images_pdf" || tool.id === "scan_pdf" || tool.id.startsWith("pdf_"))
+      return "pdf";
+    if (tool.id === "sheet_convert" || tool.id.startsWith("office_")) return "office";
+    if (tool.id.startsWith("image_")) return "image";
+    if (tool.id.startsWith("video_")) return "video";
+    if (tool.id.startsWith("audio_")) return "audio";
+    if (tool.id.startsWith("archive_")) return "archive";
+    if (["compress_target", "clean_share", "recipe"].includes(tool.id)) return "share";
+    return tool.id.split("_")[0];
   }
   const visible = tools.filter(
     (tool) =>
@@ -433,7 +436,6 @@ function Application({
         : page === "convert"
           ? group(tool) !== "pdf"
           : true) &&
-      (category === "all" || group(tool) === category) &&
       (copy(tool.id) + " " + copy(tool.id, true))
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -599,12 +601,12 @@ function Application({
             >
               <Menu size={20} />
             </button>
-            <strong>
+            <span className="visually-hidden">
               {page === "start" && desired
                 ? copy(desired)
                 : nav.find((n) => n.id === page)?.label ||
                   t("Administração", "Administration")}
-            </strong>
+            </span>
           </div>
           <div className="topbar-right">{languageSelector}</div>
         </header>
@@ -637,7 +639,6 @@ function Application({
                 {t("Voltar", "Back")}
               </button>
               <h1>{copy(desired)}</h1>
-              <p>{copy(desired, true)}</p>
               <div className="actions wrap">
                 <button className="primary" type="button" onClick={() => pick(desired)}>
                   {t("Escolher ficheiro", "Choose file")}
@@ -731,73 +732,52 @@ function Application({
                     <PhoneLink onReady={(job) => void openPhoneJob(job)} />
                   </div>
                 )}
-                <span className="upload-limit">
-                  {t("Até", "Up to")} {status.max_upload_mb} MB
-                </span>
               </div>
-              <p className="retention-note">
-                {t(
-                  `Os ficheiros são eliminados após ${status.retention_minutes} minutos.`,
-                  `Files are deleted after ${status.retention_minutes} minutes.`,
-                )}
-              </p>
               <section className="tools-section">
-                <div className="section-heading">
-                  <h2>{t("Ferramentas", "Tools")}</h2>
-                  <div className="search-box">
-                    <Search size={17} />
-                    <input
-                      type="search"
-                      placeholder={t("Procurar ferramenta…", "Find a tool…")}
-                      aria-label={t("Procurar ferramenta", "Find a tool")}
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                    />
-                  </div>
+                <div className="search-box">
+                  <Search size={17} />
+                  <input
+                    type="search"
+                    placeholder={t("Procurar ferramenta…", "Find a tool…")}
+                    aria-label={t("Procurar ferramenta", "Find a tool")}
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
                 </div>
-                {page !== "pdf" && (
-                  <label className="category-filter">
-                    <span className="visually-hidden">{t("Categorias", "Categories")}</span>
-                    <select
-                      aria-label={t("Categorias", "Categories")}
-                      value={category}
-                      onChange={(e) => setCategory(e.target.value)}
-                    >
-                      <option value="all">{t("Todas", "All")}</option>
-                      {groups
-                        .filter((g) => page !== "convert" || g.id !== "pdf")
-                        .map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.label}
-                          </option>
-                        ))}
-                    </select>
-                  </label>
-                )}
-                <div className="tool-grid">
-                  {displayed.map((tool) => {
+                {groups
+                  .filter((g) => page !== "convert" || g.id !== "pdf")
+                  .filter((g) => page !== "pdf" || g.id === "pdf")
+                  .map((g) => {
+                    const items = displayed.filter((tool) => group(tool) === g.id);
+                    if (!items.length) return null;
                     return (
-                      <button
-                        className="tool-card"
-                        key={tool.id}
-                        onClick={() => openTool(tool.id)}
-                        disabled={!tool.available || uploading !== null}
-                      >
-                        <div className="tool-copy">
-                          <h3>{copy(tool.id)}</h3>
-                          {!tool.available && (
-                            <p>
-                              {t(
-                                "Não instalada neste servidor",
-                                "Not installed on this server",
-                              )}
-                            </p>
-                          )}
+                      <div className="tool-group" key={g.id}>
+                        <h2>{g.label}</h2>
+                        <div className="tool-grid">
+                          {items.map((tool) => (
+                            <button
+                              className="tool-card"
+                              key={tool.id}
+                              onClick={() => openTool(tool.id)}
+                              disabled={!tool.available || uploading !== null}
+                            >
+                              <div className="tool-copy">
+                                <h3>{copy(tool.id)}</h3>
+                                {!tool.available && (
+                                  <p>
+                                    {t(
+                                      "Não instalada neste servidor",
+                                      "Not installed on this server",
+                                    )}
+                                  </p>
+                                )}
+                              </div>
+                            </button>
+                          ))}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
-                </div>
                 {displayed.length === 0 && tools.length > 0 && (
                   <p className="empty-search">
                     {t(
@@ -847,12 +827,6 @@ function Application({
                             "Your next files will appear here.",
                           )}
                         </strong>
-                        <p>
-                          {t(
-                            "Disponíveis apenas enquanto precisares deles, dentro do prazo de retenção.",
-                            "Available when you need them, within the retention period.",
-                          )}
-                        </p>
                       </div>
                     </div>
                   )}
@@ -930,10 +904,7 @@ function Application({
             </Suspense>
           )}
           <footer>
-            <span>
-              Everyday Tools <span className="footer-dot">·</span> Your digital
-              Swiss Army knife.
-            </span>
+            <span>Everyday Tools</span>
             <a
               href="https://github.com/dinismagoptoficial"
               target="_blank"
@@ -1285,6 +1256,7 @@ function PhoneLink({
   onReady: (job: Job) => void;
 }) {
   const t = useText();
+  const lang = useContext(LanguageContext);
   const [url, setUrl] = useState("");
   const [qr, setQr] = useState("");
   const [jobIdState, setJobIdState] = useState(jobId || "");
@@ -1295,7 +1267,7 @@ function PhoneLink({
       const result = jobId
         ? await api<{ id: string; path: string }>("/jobs/" + jobId + "/phone-link", "POST")
         : await api<{ id: string; path: string }>("/jobs/phone", "POST");
-      const address = location.origin + result.path;
+      const address = location.origin + result.path + (lang === "pt-PT" ? "?lang=pt-PT" : "");
       setJobIdState(result.id);
       setUrl(address);
       const qrcode = await import("qrcode");

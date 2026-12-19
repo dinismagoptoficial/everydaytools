@@ -56,73 +56,41 @@ export default function Everyday() {
     {
       id: "qr",
       name: t("Criar QR Code", "Create QR code"),
-      description: t(
-        "Uma ligação ou texto, prontos a ler.",
-        "A link or text, ready to scan.",
-      ),
       icon: QrCode,
     },
     {
       id: "read",
       name: t("Ler QR Code ou código de barras", "Read QR or barcode"),
-      description: t(
-        "Encontra o conteúdo de um código numa imagem.",
-        "Read a code from an image.",
-      ),
       icon: ScanLine,
     },
     {
       id: "barcode",
       name: t("Criar código de barras", "Create barcode"),
-      description: t(
-        "Gera códigos CODE128, EAN e UPC.",
-        "Generate CODE128, EAN and UPC codes.",
-      ),
       icon: Barcode,
     },
     {
       id: "password",
       name: t("Gerar palavra-passe", "Generate password"),
-      description: t(
-        "Palavras-passe e frases-passe aleatórias.",
-        "Random passwords and passphrases.",
-      ),
       icon: KeyRound,
     },
     {
       id: "text",
       name: t("Trabalhar com texto", "Work with text"),
-      description: t(
-        "Conta, transforma e remove linhas repetidas.",
-        "Count, transform and remove duplicate lines.",
-      ),
       icon: CaseSensitive,
     },
     {
       id: "compare",
       name: t("Comparar textos", "Compare texts"),
-      description: t(
-        "Vê o que mudou entre duas versões.",
-        "See what changed between two versions.",
-      ),
       icon: TextCursorInput,
     },
     {
       id: "units",
       name: t("Converter unidades", "Convert units"),
-      description: t(
-        "Comprimento, peso, temperatura e volume.",
-        "Length, weight, temperature and volume.",
-      ),
       icon: Ruler,
     },
     {
       id: "calculate",
       name: t("Cálculos do dia a dia", "Everyday calculations"),
-      description: t(
-        "Percentagens, idade e datas Unix.",
-        "Percentages, age and Unix dates.",
-      ),
       icon: Calculator,
     },
   ];
@@ -170,7 +138,6 @@ export default function Everyday() {
               </div>
               <div className="tool-copy">
                 <h3>{item.name}</h3>
-                <p>{item.description}</p>
               </div>
               <ArrowRight className="tool-arrow" size={17} />
             </button>

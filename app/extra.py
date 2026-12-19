@@ -106,7 +106,7 @@ def clean_share(paths, output, files):
                 fmt = "jpg" if ext in {"jpg", "jpeg", "heic", "heif"} else ("png" if ext == "png" else "webp")
                 dest = output / f"clean-{index + 1}.{fmt}"
                 write_image(image, dest, fmt, 92)
-                removed.append("metadados da imagem")
+                removed.append("image metadata")
         elif ext == "pdf":
             reader = PdfReader(path, strict=False)
             writer = PdfWriter()
@@ -120,12 +120,12 @@ def clean_share(paths, output, files):
             removed = _clean_office(path, dest)
         else:
             raise ValueError("unsupported_operation")
-        report.append({"file": files[index]["name"], "removed": removed or ["nada encontrado"]})
-    (output / "relatorio.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        report.append({"file": files[index]["name"], "removed": removed or ["nothing found"]})
+    (output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     lines = []
     for item in report:
         lines.append(item["file"] + ": " + ", ".join(item["removed"]))
-    (output / "relatorio.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (output / "report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def _clean_office(path, dest):

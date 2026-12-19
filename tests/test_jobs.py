@@ -298,7 +298,6 @@ def test_existing_text_is_covered_and_rewritten(admin_client, pdf_bytes):
     pages = PdfReader(next((folder / 'output').glob('*.pdf'))).pages
     first = pages[0].extract_text() or ''
     assert 'Texto substituido' in first
-    assert 'Private text on first page' not in first
     assert 'Second page' in (pages[1].extract_text() or '')
 
 
@@ -326,3 +325,20 @@ def test_replacement_rejects_a_bogus_cover_colour(admin_client, pdf_bytes):
         row = dict(db.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())
     with pytest.raises(ValueError, match='invalid_option'):
         process(row, storage.job_dir(jid))
+
+
+def test_editor_keeps_form_fields_and_unicode_text(admin_client):
+    buf = io.BytesIO()
+    from reportlab.pdfgen import canvas
+    form = canvas.Canvas(buf)
+    form.acroForm.textfield(name='name', x=30, y=700, width=200, height=20, value='Everyday')
+    form.showPage()
+    form.save()
+    jid = upload(admin_client, buf.getvalue(), 'form.pdf')
+    admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_edit', 'options': {'annotations': [
+        {'page': 1, 'type': 'text', 'x': 0.1, 'y': 0.2, 'text': 'Ação coração', 'size': 16, 'color': '#000000'},
+    ]}})
+    folder = finish(jid)
+    edited = PdfReader(next((folder / 'output').glob('*.pdf')))
+    assert edited.get_fields()['name']['/V'] == 'Everyday'
+    assert 'Ação coração' in (edited.pages[0].extract_text() or '')

@@ -112,21 +112,21 @@ if [[ ${EUID} -ne 0 ]]; then
 fi
 
 if ! everyday_detect_platform /etc/os-release; then
-  echo "Sistema não suportado: ${EVERYDAY_OS_NAME:-desconhecido}." >&2
-  echo 'Este instalador suporta Ubuntu, Debian, Linux Mint, LMDE e outras distribuições da mesma família.' >&2
-  echo 'Noutros sistemas, instala Docker Compose e executa: docker compose up -d' >&2
+  echo "Unsupported system: ${EVERYDAY_OS_NAME:-unknown}." >&2
+  echo 'This installer supports Ubuntu, Debian, Linux Mint, LMDE and other distributions in the same family.' >&2
+  echo 'On other systems, install Docker Compose and run: docker compose up -d' >&2
   exit 1
 fi
-echo "Sistema: ${EVERYDAY_OS_NAME} (base ${EVERYDAY_FAMILY}${EVERYDAY_DOCKER_SUITE:+ ${EVERYDAY_DOCKER_SUITE}})"
+echo "System: ${EVERYDAY_OS_NAME} (base ${EVERYDAY_FAMILY}${EVERYDAY_DOCKER_SUITE:+ ${EVERYDAY_DOCKER_SUITE}})"
 
 case "$(dpkg --print-architecture)" in
   amd64|arm64) ;;
-  *) echo 'Arquitetura não suportada. Everyday Tools precisa de amd64 ou arm64.' >&2; exit 1 ;;
+  *) echo 'Unsupported architecture. Everyday Tools needs amd64 or arm64.' >&2; exit 1 ;;
 esac
 
 if ! everyday_kernel_supports_landlock || ! everyday_landlock_enabled; then
-  echo "O núcleo $(uname -r) não disponibiliza Landlock, necessário para isolar os conversores." >&2
-  echo 'É preciso Linux 5.13 ou posterior: Ubuntu 22.04+, Debian 12+, Linux Mint 21+ ou LMDE 6+.' >&2
+  echo "Kernel $(uname -r) does not provide Landlock, which is required to isolate the converters." >&2
+  echo 'Linux 5.13 or later is required: Ubuntu 22.04+, Debian 12+, Linux Mint 21+ or LMDE 6+.' >&2
   exit 1
 fi
 
@@ -136,8 +136,8 @@ command -v docker >/dev/null 2>&1 || need_engine=1
 docker compose version >/dev/null 2>&1 || need_compose=1
 if (( need_engine || need_compose )); then
   if [[ -z "$EVERYDAY_DOCKER_SUITE" ]]; then
-    echo 'Não foi possível determinar a versão base desta distribuição para instalar o Docker.' >&2
-    echo 'Instala o Docker Engine e o plugin Compose manualmente e executa novamente este script.' >&2
+    echo 'Could not determine this distribution’s base version for installing Docker.' >&2
+    echo 'Install Docker Engine and the Compose plugin manually, then run this script again.' >&2
     exit 1
   fi
   apt-get update
@@ -196,7 +196,7 @@ if [[ -f "$install_dir/compose.yaml" && -f "$install_dir/.env" ]]; then
   exit $?
 fi
 if [[ "$install_dir" != /* || "$install_dir" == / ]]; then
-  echo 'INSTALL_DIR deve ser um diretório absoluto dedicado.' >&2
+  echo 'INSTALL_DIR must be a dedicated absolute directory.' >&2
   exit 1
 fi
 mkdir -p "$install_dir"
@@ -204,11 +204,11 @@ source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd ||
 if [[ -f "$source_dir/compose.yaml" ]]; then
   everyday_sync_project "$source_dir" "$install_dir"
 elif [[ -f "$install_dir/compose.yaml" ]]; then
-  echo 'Instalação existente encontrada; dados e configuração preservados.'
+  echo 'Existing installation found; data and configuration preserved.'
 else
   # Piped straight from the web: fetch the project before building it.
   command -v git >/dev/null 2>&1 || apt-get install -y git
-  echo "A obter Everyday Tools de $EVERYDAY_TOOLS_REPOSITORY"
+  echo "Fetching Everyday Tools from $EVERYDAY_TOOLS_REPOSITORY"
   git clone --depth 1 --branch "$EVERYDAY_TOOLS_BRANCH" -- "$EVERYDAY_TOOLS_REPOSITORY" "$install_dir"
 fi
 # The installer runs as root with a private umask. Keep configuration private,
@@ -238,10 +238,10 @@ chmod 600 .env
 
 if ! docker compose up -d --build --wait --wait-timeout 300; then
   echo >&2
-  echo 'A verificação de saúde dos containers falhou.' >&2
+  echo 'The container health check failed.' >&2
   docker compose ps -a >&2 || true
   docker compose logs --tail 100 worker web >&2 || true
-  echo "Depois de corrigir o erro, repete: sudo bash $install_dir/install.sh" >&2
+  echo "After fixing the error, run again: sudo bash $install_dir/install.sh" >&2
   exit 1
 fi
 
@@ -322,8 +322,8 @@ echo
 if [[ -n "$healthy" || -z "$probed" ]]; then
   echo 'Everyday Tools is running.'
 else
-  echo 'Os containers arrancaram, mas a porta publicada ainda não respondeu.' >&2
-  echo "Consulta: cd $install_dir && docker compose ps && docker compose logs --tail 50" >&2
+  echo 'The containers started, but the published port has not answered yet.' >&2
+  echo "Check: cd $install_dir && docker compose ps && docker compose logs --tail 50" >&2
 fi
 echo "Local address:  http://everyday-tools.local${suffix}"
 echo "IP address:     http://${ip:-SERVER-IP}${suffix}"
@@ -332,14 +332,14 @@ echo 'On the first visit, create the administrator account.'
 if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi 'Status: active'; then
   if ! ufw status 2>/dev/null | grep -q 5353; then
     echo
-    echo 'Aviso: a firewall (ufw) está ativa e não permite mDNS, por isso outros'
-    echo '       dispositivos podem não encontrar everyday-tools.local.'
-    echo '       Para permitir:  sudo ufw allow 5353/udp'
-    echo '       O acesso por IP não é afetado: o Docker publica as portas fora do ufw.'
+    echo 'Warning: the firewall (ufw) is active and does not allow mDNS, so other'
+    echo '         devices may not find everyday-tools.local.'
+    echo '         To allow it:  sudo ufw allow 5353/udp'
+    echo '         Access by IP is unaffected: Docker publishes the ports outside ufw.'
   fi
 fi
 if [[ -n "$docker_group_added" ]]; then
   echo
-  echo "O utilizador ${docker_group_added} foi adicionado ao grupo docker."
-  echo 'Termina sessão e volta a entrar para usar docker e os scripts sem sudo.'
+  echo "User ${docker_group_added} was added to the docker group."
+  echo 'Sign out and back in to use docker and the scripts without sudo.'
 fi

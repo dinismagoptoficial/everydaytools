@@ -752,7 +752,7 @@ def create_feedback(body: FeedbackCreate, request: Request, user=Depends(securit
                WHERE f.id=?""", (report_id,),
         ).fetchone()
         admins = [dict(item) for item in db.execute(
-            """SELECT u.email,coalesce(p.language,'pt-PT') language FROM users u
+            """SELECT u.email,coalesce(p.language,'en') language FROM users u
                LEFT JOIN user_preferences p ON p.user_id=u.id
                WHERE u.role='ADMIN' AND u.disabled=0"""
         )]
@@ -1030,15 +1030,15 @@ def shortcut_docs():
     text = Path(__file__).resolve().parent.parent / "docs" / "atalhos.md"
     if not text.is_file():
         text = Path("/app/docs/atalhos.md")
-    return PlainTextResponse(text.read_text(encoding="utf-8") if text.is_file() else "Instruções indisponíveis.")
+    return PlainTextResponse(text.read_text(encoding="utf-8") if text.is_file() else "Instructions unavailable.")
 
 
 @app.get("/phone/{token}")
-def phone_page(token: str):
+def phone_page(token: str, lang: str = "en"):
     phone_link(token)
     from fastapi.responses import HTMLResponse
-    from .phone_page import PAGE
-    return HTMLResponse(PAGE)
+    from .phone_page import page
+    return HTMLResponse(page("pt-PT" if lang == "pt-PT" else "en"))
 
 
 @app.post("/api/phone/{token}/files")

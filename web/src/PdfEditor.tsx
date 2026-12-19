@@ -10,6 +10,7 @@ import {
   Square,
   ImagePlus,
   Undo2,
+  Redo2,
   RotateCw,
   ArrowUp,
   ArrowDown,
@@ -70,6 +71,7 @@ export default function PdfEditor({
     [page, setPage] = useState(1),
     [order, setOrder] = useState<number[]>([]);
   const [marks, setMarks] = useState<Mark[]>([]),
+    [undone, setUndone] = useState<Mark[][]>([]),
     [current, setCurrent] = useState<Mark>(),
     [rotations, setRotations] = useState<Record<string, number>>({});
   const [mode, setMode] = useState("text"),
@@ -351,6 +353,7 @@ export default function PdfEditor({
         action,
       });
     (hiddenRuns.current[page] ??= new Set()).add(runKey(run));
+    setUndone([]);
     setMarks((previous) => {
       setSelected(words !== null ? previous.length + 1 : -1);
       return [...previous, ...added];
@@ -362,6 +365,7 @@ export default function PdfEditor({
   function replaceRun(run: Run, value: string) {
     const action = String(++actionCount.current);
     (hiddenRuns.current[page] ??= new Set()).add(runKey(run));
+    setUndone([]);
     setMarks((previous) => [
       ...previous,
       {
@@ -448,6 +452,7 @@ export default function PdfEditor({
         action,
       });
     (hiddenPictures.current[page] ??= new Set()).add(pictureKey(pic));
+    setUndone([]);
     setMarks((previous) => {
       setSelected(data ? previous.length + 1 : -1);
       return [...previous, ...added];
@@ -602,6 +607,7 @@ export default function PdfEditor({
   }
   function up() {
     if (current) {
+      setUndone([]);
       setMarks((prev) => [...prev, current]);
       setCurrent(undefined);
     }
@@ -628,10 +634,33 @@ export default function PdfEditor({
         if (source.page === page)
           setPictures((items) => [...items, source.sourcePicture!]);
       }
+      setUndone((stack) => [...stack, removed]);
       return last.action
         ? current.filter((mark) => mark.action !== last.action)
         : current.slice(0, -1);
     });
+    setSelected(-1);
+  }
+  function redoLast() {
+    const group = undone.at(-1);
+    if (!group) return;
+    const source = group.find((mark) => mark.sourceRun || mark.sourcePicture);
+    if (source?.sourceRun) {
+      hiddenRuns.current[source.page] ??= new Set();
+      hiddenRuns.current[source.page].add(runKey(source.sourceRun));
+      if (source.page === page)
+        setRuns((items) => items.filter((run) => runKey(run) !== runKey(source.sourceRun!)));
+    }
+    if (source?.sourcePicture) {
+      hiddenPictures.current[source.page] ??= new Set();
+      hiddenPictures.current[source.page].add(pictureKey(source.sourcePicture));
+      if (source.page === page)
+        setPictures((items) =>
+          items.filter((picture) => pictureKey(picture) !== pictureKey(source.sourcePicture!)),
+        );
+    }
+    setMarks((current) => [...current, ...group]);
+    setUndone((stack) => stack.slice(0, -1));
     setSelected(-1);
   }
   function movePage(direction: number) {
@@ -806,6 +835,14 @@ export default function PdfEditor({
           <Undo2 size={17} />
           {t("Desfazer", "Undo")}
         </button>
+        <button
+          className="editor-tool"
+          disabled={!undone.length}
+          onClick={redoLast}
+        >
+          <Redo2 size={17} />
+          {t("Refazer", "Redo")}
+        </button>
       </div>
       <div className="editor-properties">
         {["text", "signature"].includes(mode) && (
@@ -842,27 +879,19 @@ export default function PdfEditor({
             />
           </label>
         )}
-        <p>
-          {mode === "edit"
-            ? t(
-                "Toca numa palavra para a reescrever ou numa imagem para a mover, esticar ou trocar.",
-                "Tap a word to rewrite it, or a picture to move, stretch or swap it.",
-              )
-            : mode === "redact"
+        {(mode === "redact" || mode === "signature") && (
+          <p>
+            {mode === "redact"
               ? t(
                   "Arrasta uma área para remover permanentemente o conteúdo.",
                   "Drag an area to permanently remove its content.",
                 )
-              : mode === "signature"
-                ? t(
-                    "Assinatura visual, sem certificado digital. Clica na página para posicionar.",
-                    "Visual signature, without a digital certificate. Click to place it.",
-                  )
-                : t(
-                    "Clica ou arrasta na página para adicionar.",
-                    "Click or drag on the page to add.",
-                  )}
-        </p>
+              : t(
+                  "Assinatura visual, sem certificado digital.",
+                  "Visual signature, without a digital certificate.",
+                )}
+          </p>
+        )}
       </div>
       <input
         type="file"
@@ -1358,12 +1387,6 @@ export default function PdfEditor({
         </p>
       )}
       <div className="editor-save">
-        <small>
-          {t(
-            "Em “Editar conteúdo” reescreves palavras e mexes nas imagens que já estão no PDF; as outras ferramentas acrescentam coisas novas.",
-            "Under “Edit content” you rewrite words and move the pictures already in the PDF; the other tools add new things.",
-          )}
-        </small>
         <button
           className="primary"
           disabled={busy}
