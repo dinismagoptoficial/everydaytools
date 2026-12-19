@@ -1,27 +1,39 @@
 # Everyday Tools
 
-**O teu canivete suíço digital.**
-
-Converte PDFs, documentos, imagens, vídeo e áudio no teu próprio servidor. Os ficheiros
-nunca saem de casa, apagam-se sozinhos ao fim de uma hora e ninguém precisa de saber o
-que é um codec para os usar.
+Conversor de ficheiros para correres no teu servidor. PDFs, documentos, imagens, vídeo e áudio. Os ficheiros ficam na tua rede e apagam-se ao fim de uma hora.
 
 Criado por [Dinis Mago](https://github.com/dinismagoptoficial). Código aberto sob a [licença MIT](LICENSE).
 
 [English](README.en.md) · [Operação](docs/operations.md) · [Segurança](SECURITY.md) · [Contribuir](CONTRIBUTING.md)
 
----
+## Instalar com Docker
 
-## Instalar
+Se já tens Docker e o plugin Compose, este é o caminho normal:
 
-Num servidor ou PC com Ubuntu, Debian, Linux Mint ou LMDE, cola isto no terminal:
+```bash
+git clone https://github.com/dinismagoptoficial/everydaytools.git
+cd everydaytools
+cp .env.example .env
+docker compose up -d --build --wait
+```
+
+O Compose lê `compose.yaml` sozinho.
+
+Abre `http://IP-DO-SERVIDOR` e cria a conta de administrador. O assistente pede o idioma, os limites iniciais e, se quiseres, o SMTP. Não há palavra-passe predefinida.
+
+Para mudar a porta, define `PORT=8080` no `.env` antes de arrancar. Se o Nginx Proxy Manager já usa as portas 80 e 443, faz isso e aponta o proxy para a porta nova. Os detalhes estão em [docs/operations.md](docs/operations.md).
+
+O primeiro arranque constrói a imagem e descarrega o modelo de remoção de fundo. Precisa de Internet. Depois as conversões funcionam offline.
+
+## Instalar com o script
+
+Num Ubuntu, Debian, Linux Mint ou LMDE, o instalador trata do Docker, copia o projeto para `/opt/everyday-tools` e arranca os serviços:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dinismagoptoficial/everydaytools/main/install.sh | sudo bash
 ```
 
-É tudo. O instalador trata do Docker, descarrega o projeto, arranca os serviços e no fim
-mostra-te o endereço:
+No fim mostra o endereço:
 
 ```text
 Everyday Tools está a funcionar.
@@ -29,24 +41,18 @@ Endereço local:  http://everyday-tools.local
 Acesso por IP:   http://192.168.1.50
 ```
 
-Abre esse endereço e cria a conta de administrador. O assistente pede o idioma principal,
-os limites iniciais e, se quiseres, os dados SMTP para recuperação de acesso. Não há
-palavras-passe predefinidas para trocar nem ficheiros de configuração para editar.
+Correr o comando outra vez atualiza a instalação. Contas, definições e ficheiros a meio do processo ficam como estão.
 
-Correr o comando outra vez atualiza a instalação sem tocar nas contas, nas definições
-nem nos ficheiros que estejam a ser processados.
+O instalador:
 
-### O que o instalador faz por ti
-
-- Instala o Docker e o plugin Compose, se ainda não os tiveres
-- Junta a tua conta ao grupo `docker`, para não precisares de `sudo` a toda a hora
+- Instala o Docker e o plugin Compose, se faltarem
+- Junta a tua conta ao grupo `docker`
 - Instala em `/opt/everyday-tools` e arranca os serviços
-- Configura o Avahi para o endereço `everyday-tools.local` funcionar na tua rede
-- Volta a anunciar esse nome sozinho se o router mudar o IP
-- Confirma no fim que a aplicação responde
+- Configura o Avahi para `everyday-tools.local`
+- Volta a anunciar esse nome se o IP mudar
+- Confirma que a aplicação responde
 
-FFmpeg, LibreOffice, OCR e o modelo de remoção de fundo ficam todos dentro dos
-containers. No teu sistema entram apenas o Docker, o Compose e o Avahi.
+FFmpeg, LibreOffice, OCR e o modelo de remoção de fundo ficam dentro dos containers. No sistema entram o Docker, o Compose e o Avahi.
 
 ### Preciso de quê
 
@@ -58,22 +64,32 @@ containers. No teu sistema entram apenas o Docker, o Compose e o Avahi.
 | Disco | 10 GB livres |
 | Arquitetura | amd64 ou arm64 |
 
-O primeiro arranque descarrega as dependências e o modelo de remoção de fundo, por isso
-precisa de Internet. A partir daí as conversões funcionam offline.
+## Atualizar
 
-### Instalar à mão
-
-Se preferires ver o que estás a correr antes de o correr, ou se usas outro sistema com
-Docker:
+Na pasta da instalação, normalmente `/opt/everyday-tools`:
 
 ```bash
-git clone https://github.com/dinismagoptoficial/everydaytools.git
-cd everydaytools
-cp .env.example .env
+sudo bash update.sh
+```
+
+O script faz backup, guarda a imagem anterior, puxa o código, reconstrói e verifica os serviços. Não apaga o volume nem o `.env`.
+
+Se preferires os comandos à mão, e o clone ainda consegue avançar em fast-forward:
+
+```bash
+git pull --ff-only
 docker compose up -d --build --wait
 ```
 
-Para mudar a porta, define `PORT=8080` no `.env` antes de arrancar.
+Se o `git pull` falhar porque o histórico remoto mudou, e não tens alterações locais para guardar:
+
+```bash
+git fetch origin
+git reset --hard origin/main
+docker compose up -d --build --wait
+```
+
+O `reset --hard` deita fora commits locais que não estejam no remoto. Contas e ficheiros no volume Docker não são tocados.
 
 ## O que inclui
 
@@ -87,37 +103,37 @@ Para mudar a porta, define `PORT=8080` no `.env` antes de arrancar.
 | Arquivos | Criar e extrair ZIP, TAR, GZIP e 7z |
 | Dia a dia | QR e códigos de barras, palavras-passe, frases-passe, texto, comparação, unidades, percentagens, idade e timestamps |
 
-As ferramentas compatíveis aparecem depois de escolheres os ficheiros. Operações em lote podem produzir resultados individuais e um ZIP para descarregar tudo. Imagens, PDF, DOCX, XLSX, ODS, CSV e texto podem ser pré-visualizados com zoom e deslocação por arrasto. Na remoção de fundo podes corrigir a máscara, escolher uma cor ou carregar outra imagem e preparar o PNG final no browser.
+As ferramentas compatíveis aparecem depois de escolheres os ficheiros. Operações em lote podem dar resultados individuais e um ZIP. Imagens, PDF, DOCX, XLSX, ODS, CSV e texto podem ser pré-visualizados. Na remoção de fundo podes corrigir a máscara, escolher uma cor ou carregar outra imagem e preparar o PNG no browser.
 
-O texto e as imagens existentes no PDF podem ser substituídos, movidos ou redimensionados através da cobertura da posição original e da colocação de conteúdo editável por cima. A assinatura é visual, sem certificado digital. As páginas com ocultações permanentes são reconstruídas como imagem. A fidelidade de Office e PDF para Word, o OCR e os contornos da remoção de fundo dependem dos ficheiros. PDF/A é produzido pelo OCRmyPDF, sem validação independente com veraPDF. Os formulários suportam campos de texto e lista, sem XFA. GZIP aceita um ficheiro por operação.
+O texto e as imagens que já estão no PDF podem ser substituídos, movidos ou redimensionados. A aplicação cobre a posição original e coloca conteúdo editável por cima. A assinatura é visual, sem certificado digital. As páginas com ocultações permanentes são reconstruídas como imagem. A fidelidade de Office e PDF para Word, o OCR e os contornos da remoção de fundo dependem dos ficheiros. O PDF/A sai do OCRmyPDF, sem validação independente com veraPDF. Os formulários aceitam campos de texto e lista, sem XFA. O GZIP trata um ficheiro de cada vez.
 
 ## Servidores com menos recursos
 
-O perfil de memória reduzida limita o processamento a uma tarefa de cada vez, um thread e 1,5 GB de RAM para o worker. A interface tem um limite de 512 MB. Reserva também memória para o sistema operativo; ficheiros grandes podem ultrapassar estes limites.
+O perfil reduzido corre uma tarefa de cada vez, um thread, e limita o worker a 1,5 GB de RAM. A interface fica com 512 MB. Deixa memória para o sistema. Ficheiros grandes podem passar estes limites.
 
 ```bash
 docker compose -f compose.yaml -f compose.low-memory.yaml up -d --build --wait
 ```
 
-Mantém os dois ficheiros nos comandos seguintes, incluindo atualizações:
+Nas atualizações mantém os dois ficheiros:
 
 ```bash
 COMPOSE_FILE=compose.yaml:compose.low-memory.yaml bash update.sh
 ```
 
-No perfil normal, a fila permite até 3 tarefas leves, 2 médias e 1 pesada, com um limite global e um orçamento calculado a partir da memória do container. Estas estimativas controlam a admissão na fila; os limites Docker continuam a limitar a memória real. CPU, threads e memória são ajustáveis em `.env`.
+No perfil normal a fila aceita até 3 tarefas leves, 2 médias e 1 pesada, com um limite global e um orçamento tirado da memória do container. Isto controla a entrada na fila. Os limites do Docker é que cortam a memória a sério. CPU, threads e memória mudam-se no `.env`.
 
 ## Contas, ficheiros e privacidade
 
-Cada conta acede aos seus ficheiros. Em **A minha conta** podes editar nome, e-mail, idioma e palavra-passe. Alterar o e-mail exige a palavra-passe atual e termina as outras sessões. O administrador pode desativar ou eliminar contas normais; a eliminação revoga sessões e remove os ficheiros associados.
+Cada conta vê os seus ficheiros. Em **A minha conta** mudas nome, e-mail, idioma e palavra-passe. Mudar o e-mail pede a palavra-passe atual e fecha as outras sessões. O administrador pode desativar ou eliminar contas normais. A eliminação revoga sessões e apaga os ficheiros dessa conta.
 
-Os ficheiros expiram, por defeito, 60 minutos após a criação da tarefa. O prazo não é prolongado por downloads ou novas tentativas. A eliminação interrompe o processamento e remove originais, resultados e temporários. Se o processo ainda estiver a terminar, o acesso é revogado e a limpeza volta a tentar.
+Por defeito os ficheiros expiram 60 minutos depois de a tarefa ser criada. Downloads e novas tentativas não alargam o prazo. Apagar um ficheiro pára o processamento e remove originais, resultados e temporários. Se o processo ainda estiver a terminar, o acesso é cortado na hora e a limpeza volta a tentar.
 
-O volume Docker guarda contas, definições, tarefas temporárias e o modelo. Não há telemetria, fontes remotas ou publicidade. O worker não tem acesso à rede. As ferramentas de texto e calculadoras correm no browser. O SMTP opcional envia recuperações de acesso, confirmações de criação de conta e testes de configuração. O conteúdo segue o idioma escolhido por cada conta; a primeira conta e os valores predefinidos usam o idioma selecionado durante a instalação.
+O volume Docker guarda contas, definições, tarefas temporárias e o modelo. Não há telemetria, tipos de letra remotos nem publicidade. O worker não tem rede. As ferramentas de texto e as calculadoras correm no browser. O SMTP é opcional e serve para recuperação de acesso, confirmação de conta e testes. O texto segue o idioma de cada conta. A primeira conta usa o idioma escolhido na instalação.
 
-Os utilizadores autenticados podem comunicar erros e sugestões pelo menu da conta. A administração reúne os pedidos, permite filtrá-los e acompanhar o estado. Quando o SMTP está configurado, os administradores recebem os novos pedidos e o autor recebe as atualizações no idioma da sua conta.
+Quem tem sessão iniciada pode enviar erros e sugestões no menu da conta. A administração lista os pedidos, filtra-os e acompanha o estado. Com SMTP, os administradores recebem os pedidos novos e o autor recebe as atualizações.
 
-O administrador define o acesso, a retenção, os backups e os contactos de privacidade da sua instalação. A interface não lhe permite descarregar documentos de outras contas, mas quem controla o servidor tem acesso técnico ao armazenamento. A aplicação não controla snapshots, backups externos ou cópias já descarregadas. Consulta [privacidade e condições](docs/legal.md).
+O administrador define o acesso, a retenção, os backups e os contactos de privacidade. A interface não lhe deixa descarregar documentos de outras contas. Quem controla o servidor continua a ter acesso técnico ao disco. Snapshots, backups externos e cópias já descarregadas ficam fora da aplicação. Ver [privacidade e condições](docs/legal.md).
 
 ## Manutenção
 
@@ -128,13 +144,13 @@ sudo bash update.sh    # faz cópia, atualiza, reinicia e verifica
 docker compose ps      # estado dos serviços
 ```
 
-O backup inclui contas, preferências e configuração. Exclui documentos, tarefas e sessões. A atualização cria um backup, preserva a imagem anterior, reconstrói a aplicação e verifica os serviços. As instruções de HTTPS, SMTP e restauro estão em [docs/operations.md](docs/operations.md).
+O backup inclui contas, preferências e configuração. Não inclui documentos, tarefas nem sessões. HTTPS, SMTP e restauro estão em [docs/operations.md](docs/operations.md).
 
-Limites editáveis são definidos inicialmente em `.env`. Depois do setup, muda retenção, quotas, registos e concorrência em **Administração**. Os recursos dos containers e SMTP continuam em `.env`.
+Os limites editáveis começam no `.env`. Depois do setup, retenção, quotas, registos e concorrência mudam-se em **Administração**. Recursos dos containers continuam no `.env`. O SMTP também se configura no painel de administração.
 
 ## Desenvolvimento
 
-React e TypeScript na interface, FastAPI e SQLite no servidor, com um supervisor separado para os conversores. Não precisa de Redis.
+Interface em React e TypeScript. Servidor em FastAPI e SQLite. Os conversores correm num supervisor à parte. Não precisa de Redis.
 
 ```bash
 python -m venv .venv
@@ -147,8 +163,8 @@ npm ci
 npm run build
 ```
 
-Os testes de instalação e isolamento requerem Linux. Os testes de browser e conversão usam o projeto Docker descartável `everyday-tools-test`, na porta 8087. Instruções em [docs/testing.md](docs/testing.md).
+Os testes de instalação e isolamento pedem Linux. Os testes de browser e conversão usam o projeto Docker descartável `everyday-tools-test`, na porta 8087. Ver [docs/testing.md](docs/testing.md).
 
-As dependências mantêm as suas licenças, descritas em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). As condições de redistribuição dos conversores também se aplicam às imagens Docker.
+As dependências mantêm as suas licenças, em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Quem redistribui as imagens Docker tem de cumprir as mesmas condições dos conversores.
 
 © 2026 Dinis Mago e contribuidores. Projeto desenvolvido em parceria com a Lusyn Software.

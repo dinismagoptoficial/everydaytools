@@ -1,45 +1,50 @@
 # Everyday Tools
 
-**Your digital Swiss Army knife.**
-
-Convert PDFs, documents, images, video and audio on your own server. Files never leave
-your network, they delete themselves after an hour, and nobody needs to know what a
-codec is to use them.
+A file converter you run on your own server. PDFs, documents, images, video and audio. Files stay on your network and delete themselves after an hour.
 
 Created by [Dinis Mago](https://github.com/dinismagoptoficial). Open source under the [MIT license](LICENSE).
 
-[Portugues](README.md) - [Operations](docs/operations.md) - [Security](SECURITY.md) - [Contributing](CONTRIBUTING.md)
+[Português](README.md) · [Operations](docs/operations.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
----
+## Install with Docker
 
-## Install
+If Docker and the Compose plugin are already installed:
 
-On a server or PC running Ubuntu, Debian, Linux Mint or LMDE, paste this into a terminal:
+```bash
+git clone https://github.com/dinismagoptoficial/everydaytools.git
+cd everydaytools
+cp .env.example .env
+docker compose up -d --build --wait
+```
+
+Compose reads `compose.yaml` on its own.
+
+Open `http://SERVER-IP` and create the administrator account. Setup asks for the language, initial limits and optional SMTP. There is no default password.
+
+To change the port, set `PORT=8080` in `.env` before starting. If Nginx Proxy Manager already uses ports 80 and 443, do that and point the proxy at the new port. Details are in [docs/operations.md](docs/operations.md), in Portuguese.
+
+The first start builds the image and downloads the background removal model, so it needs internet. After that, conversions work offline.
+
+## Install with the script
+
+On Ubuntu, Debian, Linux Mint or LMDE, the installer sets up Docker, copies the project to `/opt/everyday-tools` and starts the services:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dinismagoptoficial/everydaytools/main/install.sh | sudo bash
 ```
 
-That is the whole thing. The installer handles Docker, fetches the project, starts the
-services and prints the address when it is done. Open that address and create the
-administrator account. Setup asks for the main language, initial limits and optional
-SMTP details for account recovery. There are no default passwords to change and no
-configuration files to edit.
+When it finishes it prints the address. Open that address and create the administrator account. Running the command again updates the install without touching accounts, settings or files still being processed.
 
-Running the command again updates the installation without touching accounts, settings
-or files still being processed.
-
-### What the installer does for you
+The installer:
 
 - Installs Docker and the Compose plugin if you do not have them
-- Adds your account to the `docker` group so you are not typing `sudo` all day
+- Adds your account to the `docker` group
 - Installs into `/opt/everyday-tools` and starts the services
-- Sets up Avahi so `everyday-tools.local` resolves on your network
-- Re-announces that name by itself if your router hands out a new address
-- Checks that the application answers before it finishes
+- Sets up Avahi so `everyday-tools.local` works on the network
+- Announces that name again if the IP changes
+- Checks that the application answers
 
-FFmpeg, LibreOffice, OCR and the background removal model all live inside the
-containers. Only Docker, Compose and Avahi are installed on your system.
+FFmpeg, LibreOffice, OCR and the background removal model stay inside the containers. The host only gets Docker, Compose and Avahi.
 
 ### What you need
 
@@ -51,26 +56,36 @@ containers. Only Docker, Compose and Avahi are installed on your system.
 | Disk | 10 GB free |
 | Architecture | amd64 or arm64 |
 
-The first start downloads dependencies and the background removal model, so it needs
-internet. After that, conversions work offline.
+## Update
 
-### Installing by hand
-
-If you would rather read what you are running first, or you are on another system with
-Docker:
+In the install directory, usually `/opt/everyday-tools`:
 
 ```bash
-git clone https://github.com/dinismagoptoficial/everydaytools.git
-cd everydaytools
-cp .env.example .env
+sudo bash update.sh
+```
+
+The script takes a backup, keeps the previous image, pulls the code, rebuilds and checks the services. It does not delete the volume or `.env`.
+
+Or, if the clone can still fast-forward:
+
+```bash
+git pull --ff-only
 docker compose up -d --build --wait
 ```
 
-To change the port, set `PORT=8080` in `.env` before starting.
+If `git pull` fails because the remote history changed, and you have no local commits to keep:
+
+```bash
+git fetch origin
+git reset --hard origin/main
+docker compose up -d --build --wait
+```
+
+`reset --hard` drops local commits that are not on the remote. Accounts and files in the Docker volume stay put.
 
 ## Tools
 
-| Area | Features |
+| Area | What it does |
 | --- | --- |
 | PDF | Merge, split, reorder, rotate, compress, protect, unlock, Portuguese and English OCR, convert to Word, PNG, JPG or WebP, extract text and images, fill forms, PDF/A and repair |
 | PDF editor | Text, images, visual signatures, drawing, highlights, underlining, page numbers, watermarks and permanent redaction |
@@ -80,53 +95,54 @@ To change the port, set `PORT=8080` in `.env` before starting.
 | Archives | Create and extract ZIP, TAR, GZIP and 7z |
 | Everyday | QR and barcodes, passwords, passphrases, text, comparisons, units, percentages, age and timestamps |
 
-Compatible tools appear after selecting files. Batch operations can provide individual outputs and a ZIP containing all results. Images, PDF, DOCX, XLSX, ODS, CSV and text can be previewed with zoom and drag navigation. After background removal, you can correct the mask, choose a colour or upload another image and prepare the final PNG in the browser.
+Compatible tools show up after you pick files. Batch jobs can give individual outputs and a ZIP of everything. Images, PDF, DOCX, XLSX, ODS, CSV and text can be previewed. After background removal you can correct the mask, pick a colour or upload another image and finish the PNG in the browser.
 
-Existing PDF text and pictures can be replaced, moved or resized by covering their original position and placing editable content above it. Signatures are visual, without digital certificates. Redacted pages are rebuilt as images. Office and PDF to Word fidelity, OCR and background removal edges depend on the input. PDF/A is produced by OCRmyPDF without independent veraPDF validation. Forms support text and list fields, without XFA. GZIP accepts one file per operation.
+Existing PDF text and pictures can be replaced, moved or resized by covering the original spot and placing editable content on top. Signatures are visual, without digital certificates. Redacted pages are rebuilt as images. Office and PDF to Word fidelity, OCR and background removal edges depend on the input. PDF/A comes from OCRmyPDF, without independent veraPDF validation. Forms support text and list fields, without XFA. GZIP takes one file per operation.
 
 ## Smaller servers
 
-The reduced-memory profile processes one task at a time, uses one thread and limits the worker to 1.5 GB of RAM. The web service is limited to 512 MB. Leave additional memory for the operating system; large files can exceed these limits.
+The reduced-memory profile runs one task at a time, uses one thread and limits the worker to 1.5 GB of RAM. The web service gets 512 MB. Leave memory for the operating system. Large files can go past these limits.
 
 ```bash
 docker compose -f compose.yaml -f compose.low-memory.yaml up -d --build --wait
 ```
 
-Keep both Compose files in subsequent commands, including updates:
+Keep both Compose files on later updates:
 
 ```bash
 COMPOSE_FILE=compose.yaml:compose.low-memory.yaml bash update.sh
 ```
 
-The normal queue allows up to 3 light, 2 medium and 1 heavy tasks, subject to a global limit and a budget based on container memory. These estimates control queue admission; Docker limits actual memory use. Configure CPU, threads and memory in `.env`.
+The normal queue allows up to 3 light, 2 medium and 1 heavy task, plus a global limit and a budget based on container memory. Those estimates only control queue admission. Docker limits are what cap real memory use. CPU, threads and memory are set in `.env`.
 
 ## Accounts and data
 
-Each account accesses its own files. **My account** contains your name, email, language and password settings. Changing your email requires your current password and signs out other sessions. Administrators can disable or delete regular accounts; deletion revokes sessions and removes associated files.
+Each account sees its own files. **My account** holds name, email, language and password. Changing email asks for the current password and signs out other sessions. Administrators can disable or delete regular accounts. Deletion revokes sessions and removes that account's files.
 
-Files expire 60 minutes after task creation by default. Downloads and retries do not extend retention. Deletion stops processing and removes originals, outputs and temporary files. If a process is still stopping, access is revoked immediately and cleanup retries.
+Files expire 60 minutes after the task is created, by default. Downloads and retries do not extend that. Deleting a file stops processing and removes originals, outputs and temporary files. If a process is still stopping, access is revoked immediately and cleanup retries.
 
-The Docker volume holds accounts, settings, temporary jobs and the model. There is no telemetry, remote font service or advertising. The worker has no network access. Text tools and calculators run in your browser. Optional SMTP sends account recovery, account creation and configuration test messages. Their content follows each account's language; the first account and defaults use the language selected during setup.
+The Docker volume holds accounts, settings, temporary jobs and the model. There is no telemetry, remote font service or advertising. The worker has no network. Text tools and calculators run in the browser. Optional SMTP sends account recovery, account creation and test messages. The text follows each account's language. The first account uses the language chosen during setup.
 
-Signed-in users can report bugs and suggest features from the account menu. Administration collects these submissions, with filters and status tracking. When SMTP is configured, administrators receive new reports and authors receive status updates in their account language.
+Signed-in users can send bugs and suggestions from the account menu. Administration lists those reports, with filters and status. When SMTP is configured, administrators get new reports and authors get status updates.
 
-The operator controls access, retention, backups and privacy contacts. The administrator interface cannot download other accounts' documents, but the server operator has technical access to storage. Snapshots, external backups and downloaded copies are outside the application's control. See [privacy and terms](docs/legal.md).
+The operator controls access, retention, backups and privacy contacts. The admin interface cannot download other accounts' documents. Whoever controls the server still has technical access to storage. Snapshots, external backups and downloaded copies are outside the application. See [privacy and terms](docs/legal.md).
 
 ## Maintenance
 
 ```bash
-bash backup.sh
-bash update.sh
+cd /opt/everyday-tools
+sudo bash backup.sh
+sudo bash update.sh
 docker compose ps
 ```
 
-Backups contain accounts, preferences and configuration, excluding documents, jobs and sessions. Updates create a backup, retain the previous image, rebuild and check service health. HTTPS, SMTP and restore procedures are in [the operations guide](docs/operations.md), in Portuguese.
+Backups contain accounts, preferences and configuration. They leave out documents, jobs and sessions. HTTPS, SMTP and restore steps are in [the operations guide](docs/operations.md), in Portuguese.
 
-Editable limits initially come from `.env`. After setup, change retention, quotas, registration and concurrency in **Administration**. Container resources and SMTP remain in `.env`.
+Editable limits start in `.env`. After setup, change retention, quotas, registration and concurrency in **Administration**. Container resources stay in `.env`. SMTP can also be set in the admin panel.
 
 ## Development
 
-React and TypeScript frontend, FastAPI and SQLite backend, with a separate converter supervisor. Redis is not required.
+React and TypeScript frontend, FastAPI and SQLite backend, and a separate converter supervisor. Redis is not required.
 
 ```bash
 python -m venv .venv
@@ -139,8 +155,8 @@ npm ci
 npm run build
 ```
 
-Installer and sandbox tests require Linux. Browser and converter checks use the disposable Docker project `everyday-tools-test`, on port 8087. See [testing instructions](docs/testing.md).
+Installer and sandbox tests need Linux. Browser and converter checks use the disposable Docker project `everyday-tools-test`, on port 8087. See [testing instructions](docs/testing.md).
 
-Dependencies retain their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Converter redistribution obligations also apply to Docker images.
+Dependencies keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Redistributing the Docker images means meeting the same converter obligations.
 
 © 2026 Dinis Mago and contributors. Developed in partnership with Lusyn Software.

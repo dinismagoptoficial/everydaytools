@@ -14,7 +14,13 @@ if [[ -d .git ]] && git remote get-url origin >/dev/null 2>&1; then
     echo 'Existem alterações locais. Guarda-as antes de atualizar; o backup foi criado.' >&2
     exit 1
   fi
-  git pull --ff-only
+  if ! git pull --ff-only; then
+    echo 'O git não conseguiu avançar em fast-forward. O backup já foi criado.' >&2
+    echo 'Se o histórico remoto foi reescrito, e não tens alterações locais para guardar:' >&2
+    echo '  git fetch origin && git reset --hard origin/main' >&2
+    echo 'Depois volta a correr: bash update.sh' >&2
+    exit 1
+  fi
 else
   echo 'Instalação sem origem Git. A reconstruir a versão presente nesta pasta.'
 fi

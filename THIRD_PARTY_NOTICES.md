@@ -1,6 +1,6 @@
 # Third-party software
 
-Everyday Tools source is MIT licensed. Dependencies and system executables retain their own licenses. The complete license texts shipped with installed packages remain in the image (`/usr/share/doc` and Python package metadata); frontend dependency notices are distributed with the web assets.
+Everyday Tools source is MIT licensed. Dependencies and system programs keep their own licenses. Full license texts from installed packages stay in the image (`/usr/share/doc` and Python package metadata). Frontend notices ship with the web assets.
 
 | Component | License | Use / upstream |
 | --- | --- | --- |
@@ -31,4 +31,4 @@ Everyday Tools source is MIT licensed. Dependencies and system executables retai
 | Tesseract | Apache-2.0 | Local OCR; https://github.com/tesseract-ocr/tesseract |
 | qpdf | Apache-2.0 | PDF structural recovery; https://github.com/qpdf/qpdf |
 
-No source from these projects is copied into the application. They are imported as libraries or invoked as separate programs. Redistributors of container images must preserve notices and meet the source-availability obligations of the bundled copyleft programs; Debian source packages and upstream source links are listed in `docs/dependencies.md`. This project's MIT license does not relicense those programs.
+No source from these projects is copied into the application. They are imported as libraries or run as separate programs. If you redistribute the container images, keep these notices and meet the source-availability rules of the bundled copyleft programs. Debian source packages and the upstream links in the table above are the references. The MIT license of this project does not relicense those programs.
