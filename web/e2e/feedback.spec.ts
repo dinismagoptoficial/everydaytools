@@ -10,7 +10,7 @@ async function signIn(page: import("@playwright/test").Page) {
   await page.getByLabel(/^Palavra-passe/).fill(password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "O que queres fazer?" }),
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
 }
 

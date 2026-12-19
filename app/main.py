@@ -123,7 +123,7 @@ class Credentials(BaseModel):
 
 class Registration(Credentials):
     website: str = Field(default="", max_length=200)
-    language: Literal["pt-PT", "en"] = "pt-PT"
+    language: Literal["pt-PT", "en"] = "en"
 
 
 class MailSettings(BaseModel):
@@ -160,7 +160,7 @@ class Setup(Credentials):
     registration: bool = True
     max_upload_mb: int = Field(default=256, ge=1, le=10240)
     retention_minutes: int = Field(default=60, ge=5, le=1440)
-    language: Literal["pt-PT", "en"] = "pt-PT"
+    language: Literal["pt-PT", "en"] = "en"
     smtp: MailSettings | None = None
 
 
@@ -230,7 +230,7 @@ def send_feedback_admin_mail(report, admins, installation, public_url, submitter
     for admin_account in admins:
         try:
             message = mail.build_feedback_admin(
-                admin_account["email"], admin_account["language"] or "pt-PT", installation,
+                admin_account["email"], admin_account["language"] or "en", installation,
                 report, submitter, link,
             )
             mail.send(message, installation)

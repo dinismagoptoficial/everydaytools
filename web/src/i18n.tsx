@@ -1,6 +1,6 @@
 import { createContext, useContext } from "react";
 export type Language = "pt-PT" | "en";
-export const LanguageContext = createContext<Language>("pt-PT");
+export const LanguageContext = createContext<Language>("en");
 export function useText() {
   const lang = useContext(LanguageContext);
   return (pt: string, en: string) => (lang === "pt-PT" ? pt : en);

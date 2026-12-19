@@ -1,35 +1,86 @@
 #!/usr/bin/env bash
+# Update an existing installation. Safe to run from any directory through
+# `sudo everyday-tools update`. Accounts, the data volume and .env are left alone.
 set -euo pipefail
 umask 077
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+
+install_dir="${INSTALL_DIR:-}"
+if [[ -z "$install_dir" ]]; then
+  if [[ -f /etc/everyday-tools/install-dir ]]; then
+    install_dir="$(cat /etc/everyday-tools/install-dir)"
+  else
+    install_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  fi
+fi
+cd -- "$install_dir"
+
 if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
-  echo 'Sem acesso ao Docker. Executa com sudo, ou adiciona a tua conta ao grupo docker:' >&2
-  echo "  sudo usermod -aG docker \"\$USER\"   (depois termina sessão e volta a entrar)" >&2
+  echo 'No Docker access. Run with sudo, or add your account to the docker group.' >&2
   exit 1
 fi
+
 bash backup.sh
 docker image tag everyday-tools:local everyday-tools:previous 2>/dev/null || true
+previous_commit=""
+if [[ -d .git ]]; then
+  previous_commit="$(git rev-parse HEAD)"
+fi
+
+rollback() {
+  echo 'Health check failed. Restoring the previous version.' >&2
+  if [[ -n "$previous_commit" ]]; then
+    git reset --hard "$previous_commit"
+  fi
+  if docker image inspect everyday-tools:previous >/dev/null 2>&1; then
+    docker image tag everyday-tools:previous everyday-tools:local
+  fi
+  docker compose up -d --no-build --wait --wait-timeout 180 || true
+  echo 'The previous image is running again. The backup was kept.' >&2
+  echo 'Check: docker compose logs --tail 50' >&2
+  exit 1
+}
+
 if [[ -d .git ]] && git remote get-url origin >/dev/null 2>&1; then
   if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
-    echo 'Existem alterações locais. Guarda-as antes de atualizar; o backup foi criado.' >&2
+    echo 'Local changes are present. Save them before updating. The backup was created.' >&2
     exit 1
   fi
   if ! git pull --ff-only; then
-    echo 'O git não conseguiu avançar em fast-forward. O backup já foi criado.' >&2
-    echo 'Se o histórico remoto foi reescrito, e não tens alterações locais para guardar:' >&2
+    echo 'Git could not fast-forward. The backup was created.' >&2
+    echo 'If the remote history was rewritten and you have no local commits to keep:' >&2
     echo '  git fetch origin && git reset --hard origin/main' >&2
-    echo 'Depois volta a correr: bash update.sh' >&2
+    echo 'Then run the update again.' >&2
     exit 1
   fi
 else
-  echo 'Instalação sem origem Git. A reconstruir a versão presente nesta pasta.'
+  echo 'This installation has no Git remote. Rebuilding the files already in this folder.'
 fi
-docker compose build --pull init
+
+if ! docker compose build --pull init; then
+  rollback
+fi
 docker compose stop worker web
-if docker compose up -d --no-build --wait --wait-timeout 180; then
-  echo 'Everyday Tools atualizado. Contas e configuração preservadas.'
-else
-  echo 'A verificação de saúde falhou. O backup e a imagem everyday-tools:previous foram preservados.' >&2
-  echo 'Consulta: docker compose logs --tail 50' >&2
-  exit 1
+if ! docker compose up -d --no-build --wait --wait-timeout 180; then
+  rollback
 fi
+
+port="$(sed -n 's/^PORT=//p' .env 2>/dev/null | head -n 1)"
+port="${port:-80}"
+bind="$(sed -n 's/^BIND_ADDRESS=//p' .env 2>/dev/null | head -n 1)"
+probe_host='127.0.0.1'
+if [[ -n "$bind" && "$bind" != '0.0.0.0' ]]; then probe_host="$bind"; fi
+healthy=''
+if command -v curl >/dev/null 2>&1; then
+  for _ in $(seq 1 30); do
+    if curl -fsS -m 3 "http://${probe_host}:${port}/api/health" >/dev/null 2>&1; then
+      healthy=1
+      break
+    fi
+    sleep 2
+  done
+  if [[ -z "$healthy" ]]; then
+    rollback
+  fi
+fi
+
+echo 'Everyday Tools updated. Accounts and configuration were preserved.'

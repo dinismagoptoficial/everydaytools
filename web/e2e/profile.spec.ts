@@ -9,7 +9,7 @@ test('account profile, language, email, password and legal information', async (
   await page.getByLabel('E-mail', { exact: true }).fill(email);
   await page.getByLabel(/^Palavra-passe/).fill(password);
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'O que queres fazer?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Ficheiros', exact: true })).toBeVisible();
   await expect(page.getByText('Instalação local', { exact: true })).toHaveCount(0);
   expect(await page.locator('link[rel=icon]').getAttribute('href')).toBe('/logo.png');
   await page.locator('.account').click();
@@ -50,5 +50,5 @@ test('account profile, language, email, password and legal information', async (
   await page.getByLabel('E-mail', { exact: true }).fill(`new-${email}`);
   await page.getByLabel(/^Password/).fill('replacement-password-123');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'What would you like to do?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Files', exact: true })).toBeVisible();
 });

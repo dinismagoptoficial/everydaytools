@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Maintenance helper installed to /usr/local/bin/everyday-tools.
+set -euo pipefail
+
+install_dir="/opt/everyday-tools"
+if [[ -f /etc/everyday-tools/install-dir ]]; then
+  install_dir="$(cat /etc/everyday-tools/install-dir)"
+fi
+
+usage() {
+  echo "Usage: everyday-tools update|backup|status" >&2
+  exit 1
+}
+
+command_name="${1:-}"
+case "$command_name" in
+  update)
+    if [[ ${EUID} -ne 0 ]]; then
+      echo 'Run with sudo: sudo everyday-tools update' >&2
+      exit 1
+    fi
+    INSTALL_DIR="$install_dir" bash "$install_dir/update.sh"
+    ;;
+  backup)
+    if [[ ${EUID} -ne 0 ]]; then
+      echo 'Run with sudo: sudo everyday-tools backup' >&2
+      exit 1
+    fi
+    cd "$install_dir"
+    bash backup.sh
+    ;;
+  status)
+    cd "$install_dir"
+    docker compose ps
+    ;;
+  *)
+    usage
+    ;;
+esac

@@ -19,6 +19,14 @@ from app.worker import claim
 from conftest import fake_job, upload
 
 
+def test_new_install_defaults_to_english(client):
+    assert client.get("/api/status").json()["language"] == "en"
+    from app.legal import VERSION
+    response = client.post("/api/setup", json={"email": "admin@example.test", "password": "good-test-password", "legal_version": VERSION})
+    assert response.status_code == 200, response.text
+    assert client.get("/api/me").json()["language"] == "en"
+
+
 def test_setup_requires_current_legal_notice(client):
     payload = {"email": "admin@example.test", "password": "good-test-password", "language": "en"}
     assert client.post('/api/setup', json=payload).status_code == 422
