@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import "./portuguese";
 import AxeBuilder from "@axe-core/playwright";
 
 const email = "family@example.test";

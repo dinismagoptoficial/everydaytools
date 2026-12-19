@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import "./portuguese";
 import { Buffer } from "node:buffer";
 import AxeBuilder from "@axe-core/playwright";
 

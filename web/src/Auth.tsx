@@ -131,7 +131,6 @@ export default function Auth({
           />
           <span>Everyday Tools</span>
         </div>
-        <p>{t("Conversor de ficheiros no teu servidor.", "File conversion on your own server.")}</p>
       </div>
       <div className="auth-form">
         {mode === "setup" && (

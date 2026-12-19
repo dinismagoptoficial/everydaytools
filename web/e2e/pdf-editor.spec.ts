@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import "./portuguese";
 import path from "node:path";
 
 const email = "family@example.test";
