@@ -25,6 +25,8 @@ Para mudar a porta, define `PORT=8080` no `.env` antes de arrancar. Se o Nginx P
 
 O primeiro arranque constrói a imagem e descarrega o modelo de remoção de fundo. Precisa de Internet. Depois as conversões funcionam offline.
 
+Na página da tarefa podes mostrar um código QR para o telemóvel enviar ficheiros para essa tarefa. Em **A minha conta**, o separador **Atalhos** cria um token para o atalho do iPhone. As instruções estão em [docs/atalhos.md](docs/atalhos.md). A leitura de uma caixa de correio fica desligada até um administrador a configurar.
+
 ## Instalar com o script
 
 Num Ubuntu, Debian, Linux Mint ou LMDE, o instalador trata do Docker, copia o projeto para `/opt/everyday-tools` e arranca os serviços:

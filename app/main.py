@@ -38,8 +38,19 @@ async def lifespan(app):
             except Exception:
                 print("cleanup retry scheduled", flush=True)
     task = asyncio.create_task(sweeper())
+    async def mailbox():
+        while True:
+            await asyncio.sleep(60)
+            try:
+                from .imap_inbox import poll_mailbox
+                await run_in_threadpool(poll_mailbox)
+            except Exception:
+                print("mailbox retry scheduled", flush=True)
+    mail_task = asyncio.create_task(mailbox())
     yield
+    mail_task.cancel()
     task.cancel()
+    mail_task.cancel()
     try:
         await task
     except asyncio.CancelledError:
@@ -56,7 +67,9 @@ class BodyLimit:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
-        is_upload = scope["method"] == "PUT" and scope["path"].startswith("/api/jobs/")
+        is_upload = (scope["method"] == "PUT" and scope["path"].startswith("/api/jobs/")) or (
+            scope["method"] == "POST" and scope["path"].startswith("/api/phone/")
+        )
         limit = settings()["max_upload_mb"] * 1024**2 if is_upload else 2 * 1024**2
         total = 0
         async def limited_receive():
@@ -933,6 +946,212 @@ def admin_cancel(job_id: str, user=Depends(security.admin)):
     storage.job_dir(job_id)
     with connect(True) as db:
         db.execute("UPDATE jobs SET state='CANCELLED',options='{}' WHERE id=? AND state IN ('PENDING','PROCESSING')", (job_id,))
+    return {"ok": True}
+
+
+class TokenCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+@app.get("/api/tokens")
+def list_tokens(user=Depends(security.session)):
+    with connect() as db:
+        rows = db.execute("SELECT id,name,created,expires,revoked FROM api_tokens WHERE user_id=? ORDER BY created DESC", (user["id"],)).fetchall()
+    return [dict(row) for row in rows]
+
+
+@app.post("/api/tokens", status_code=201)
+def create_token(body: TokenCreate, user=Depends(security.session)):
+    security.rate_limit("token:" + user["id"], 10, 600)
+    raw = secrets.token_urlsafe(32)
+    tid = secrets.token_hex(16)
+    with connect(True) as db:
+        db.execute("INSERT INTO api_tokens VALUES (?,?,?,?,?,?,?,0)",
+                   (tid, user["id"], body.name.strip(), security.digest(raw), json.dumps(["jobs"]), time.time(), time.time() + 90 * 86400))
+    return {"id": tid, "token": raw, "name": body.name.strip()}
+
+
+@app.delete("/api/tokens/{token_id}")
+def revoke_token(token_id: str, user=Depends(security.session)):
+    with connect(True) as db:
+        db.execute("UPDATE api_tokens SET revoked=1 WHERE id=? AND user_id=?", (token_id, user["id"]))
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/phone-link", status_code=201)
+def phone_link_for_job(job_id: str, user=Depends(security.session)):
+    security.rate_limit("phone-link:" + user["id"], 20, 600)
+    raw = secrets.token_urlsafe(24)
+    with connect(True) as db:
+        row = storage.owned_job(db, job_id, user["id"])
+        if row["state"] != "PENDING" or row["ready"]:
+            raise HTTPException(409, "invalid_state")
+        now = time.time()
+        db.execute("DELETE FROM phone_links WHERE job_id=?", (job_id,))
+        db.execute("INSERT INTO phone_links VALUES (?,?,?,?,?)",
+                   (security.digest(raw), job_id, user["id"], now + 15 * 60, now))
+    return {"id": job_id, "token": raw, "path": "/phone/" + raw, "expires_in": 900}
+
+
+@app.post("/api/jobs/phone", status_code=201)
+def create_phone_job(user=Depends(security.session)):
+    prefs = settings()
+    security.rate_limit("upload:" + user["id"], prefs["upload_limit"], 600)
+    uid = secrets.token_hex(16)
+    raw = secrets.token_urlsafe(24)
+    with storage.lock(uid):
+        with connect(True) as db:
+            pending = db.execute("SELECT count(*) FROM jobs WHERE user_id=? AND state IN ('PENDING','PROCESSING')", (user["id"],)).fetchone()[0]
+            if pending >= prefs["max_pending"]:
+                raise HTTPException(429, "pending_limit")
+            budget = storage.check_quota(db, 1024, prefs, "MEDIUM")
+            now = time.time()
+            db.execute("INSERT INTO jobs (id,user_id,created,expires,files,reserved) VALUES (?,?,?,?,?,?)",
+                       (uid, user["id"], now, now + prefs["retention_minutes"] * 60, "[]", budget))
+            db.execute("INSERT INTO phone_links VALUES (?,?,?,?,?)",
+                       (security.digest(raw), uid, user["id"], now + 15 * 60, now))
+            folder = storage.job_dir(uid)
+            folder.mkdir()
+            (folder / "input").mkdir()
+    return {"id": uid, "token": raw, "path": "/phone/" + raw, "expires_in": 900}
+
+
+def phone_link(token):
+    with connect() as db:
+        row = db.execute("SELECT * FROM phone_links WHERE token_hash=? AND expires>?", (security.digest(token), time.time())).fetchone()
+    if not row:
+        raise HTTPException(410, "expired")
+    return dict(row)
+
+
+@app.get("/docs-atalhos")
+def shortcut_docs():
+    from fastapi.responses import PlainTextResponse
+    text = Path(__file__).resolve().parent.parent / "docs" / "atalhos.md"
+    if not text.is_file():
+        text = Path("/app/docs/atalhos.md")
+    return PlainTextResponse(text.read_text(encoding="utf-8") if text.is_file() else "Instruções indisponíveis.")
+
+
+@app.get("/phone/{token}")
+def phone_page(token: str):
+    phone_link(token)
+    from fastapi.responses import HTMLResponse
+    from .phone_page import PAGE
+    return HTMLResponse(PAGE)
+
+
+@app.post("/api/phone/{token}/files")
+async def phone_upload(token: str, request: Request):
+    security.rate_limit("phone:" + security.ip(request), 30, 600)
+    link = phone_link(token)
+    if request.headers.get("x-phone-token") != token:
+        raise HTTPException(403, "csrf")
+    data = await request.body()
+    name = security.safe_name(request.headers.get("x-filename", "foto.jpg"))
+    ext = name.rsplit(".", 1)[-1].lower()
+    if ext not in ALLOWED or not data:
+        raise HTTPException(400, "unsupported_format")
+    prefs = settings()
+    if len(data) > prefs["max_upload_mb"] * 1024**2:
+        raise HTTPException(413, "too_large")
+    job_id = link["job_id"]
+    with storage.lock(job_id):
+        with connect(True) as db:
+            row = storage.owned_job(db, job_id, link["user_id"])
+            files = json.loads(row["files"])
+            if row["ready"] or row["state"] != "PENDING" or len(files) >= 50:
+                raise HTTPException(409, "invalid_state")
+            pending = next((i for i, item in enumerate(files) if not item["uploaded"]), None)
+            index = len(files) if pending is None else pending
+            if pending is None and len(files) >= 50:
+                raise HTTPException(409, "invalid_state")
+            path = storage.job_dir(job_id) / "input" / f"{index}.{ext}"
+            path.write_bytes(data)
+            try:
+                storage.validate_file(path, ext)
+            except HTTPException:
+                path.unlink(missing_ok=True)
+                raise
+            entry = {"name": name, "ext": ext, "size": len(data), "uploaded": True}
+            if pending is None:
+                files.append(entry)
+            else:
+                files[pending] = entry
+            db.execute("UPDATE jobs SET files=? WHERE id=?", (json.dumps(files), job_id))
+            storage.remember_bytes(db, len(data))
+    return {"ok": True, "index": index}
+
+
+class RecipeSpec(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    steps: list[dict] = Field(min_length=1, max_length=6)
+
+
+@app.get("/api/recipes")
+def list_recipes(user=Depends(security.session)):
+    with connect() as db:
+        rows = db.execute("SELECT id,name,steps,created FROM recipes WHERE user_id=? ORDER BY created DESC", (user["id"],)).fetchall()
+    return [{"id": row["id"], "name": row["name"], "steps": json.loads(row["steps"]), "created": row["created"]} for row in rows]
+
+
+@app.post("/api/recipes", status_code=201)
+def save_recipe(body: RecipeSpec, user=Depends(security.session)):
+    steps = []
+    for step in body.steps:
+        operation = str(step.get("operation", ""))
+        if operation not in OPERATIONS or operation == "recipe":
+            raise HTTPException(400, "unsupported_operation")
+        options = step.get("options") if isinstance(step.get("options"), dict) else {}
+        steps.append({"operation": operation, "options": options})
+    rid = secrets.token_hex(16)
+    with connect(True) as db:
+        db.execute("INSERT INTO recipes VALUES (?,?,?,?,?)", (rid, user["id"], body.name.strip(), json.dumps(steps), time.time()))
+    return {"id": rid}
+
+
+@app.delete("/api/recipes/{recipe_id}")
+def delete_recipe(recipe_id: str, user=Depends(security.session)):
+    with connect(True) as db:
+        db.execute("DELETE FROM recipes WHERE id=? AND user_id=?", (recipe_id, user["id"]))
+    return {"ok": True}
+
+
+class ImapSettings(BaseModel):
+    enabled: bool = False
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=993, ge=1, le=65535)
+    user: str = Field(default="", max_length=255)
+    password: str = Field(default="", max_length=255)
+    folder: str = Field(default="INBOX", max_length=80)
+    allowlist: str = Field(default="", max_length=2000)
+    operation: str = Field(default="clean_share", max_length=60)
+
+
+@app.get("/api/admin/imap")
+def admin_imap(user=Depends(security.admin)):
+    prefs = settings()
+    from .secrets import decrypt_secret
+    return {"enabled": bool(prefs.get("imap_enabled")), "host": prefs.get("imap_host", ""), "port": prefs.get("imap_port", 993),
+            "user": prefs.get("imap_user", ""), "folder": prefs.get("imap_folder", "INBOX"),
+            "allowlist": prefs.get("imap_allowlist", ""), "operation": prefs.get("imap_operation", "clean_share"),
+            "password_set": bool(decrypt_secret(prefs.get("imap_password") or ""))}
+
+
+@app.put("/api/admin/imap")
+def save_imap(body: ImapSettings, user=Depends(security.admin)):
+    if body.operation not in OPERATIONS:
+        raise HTTPException(400, "unsupported_operation")
+    from .secrets import encrypt_secret
+    with connect(True) as db:
+        for key, value in {
+            "imap_enabled": body.enabled, "imap_host": body.host.strip(), "imap_port": body.port,
+            "imap_user": body.user.strip(), "imap_folder": body.folder.strip() or "INBOX",
+            "imap_allowlist": body.allowlist, "imap_operation": body.operation,
+        }.items():
+            db.execute("INSERT OR REPLACE INTO settings VALUES (?,?)", (key, json.dumps(value)))
+        if body.password:
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('imap_password',?)", (json.dumps(encrypt_secret(body.password)),))
     return {"ok": True}
 
 

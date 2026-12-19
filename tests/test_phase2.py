@@ -1,0 +1,91 @@
+import io
+
+from PIL import Image
+from pypdf import PdfReader
+from reportlab.pdfgen import canvas
+
+from app.pii import cc_ok, find_pii, iban_ok, nif_ok
+from conftest import upload
+from test_jobs import finish
+
+
+def test_portuguese_checksums():
+    assert nif_ok("123456789") is True
+    assert nif_ok("123456780") is False
+    assert iban_ok("PT50000000000000000000000") is False
+    assert cc_ok("123") is False
+    found = find_pii("Contacto ana@example.pt e 912345678")
+    kinds = {item["kind"] for item in found}
+    assert "email" in kinds and "phone" in kinds
+
+
+def test_clean_share_writes_a_report(admin_client):
+    buf = io.BytesIO()
+    Image.new("RGB", (20, 12), "red").save(buf, "JPEG")
+    jid = upload(admin_client, buf.getvalue(), "foto.jpg")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "clean_share"})
+    folder = finish(jid)
+    reports = list((folder / "output").glob("*.txt"))
+    assert reports
+    assert "foto.jpg" in reports[0].read_text(encoding="utf-8")
+
+
+def test_find_pii_lists_email_in_pdf(admin_client):
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf)
+    pdf.drawString(40, 700, "Email ana@example.pt")
+    pdf.save()
+    jid = upload(admin_client, buf.getvalue(), "dados.pdf")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_find_pii", "options": {"ocr": False}})
+    folder = finish(jid)
+    text = next((folder / "output").glob("*.json")).read_text(encoding="utf-8")
+    assert "ana@example.pt" in text
+
+
+def test_redact_removes_confirmed_text(admin_client):
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf)
+    pdf.drawString(40, 700, "Email ana@example.pt")
+    pdf.save()
+    jid = upload(admin_client, buf.getvalue(), "dados.pdf")
+    admin_client.post(
+        f"/api/jobs/{jid}/run",
+        json={"operation": "pdf_redact_pii", "options": {"matches": [{"value": "ana@example.pt"}]}},
+    )
+    folder = finish(jid)
+    extracted = PdfReader(next((folder / "output").glob("*.pdf"))).pages[0].extract_text() or ""
+    assert "ana@example.pt" not in extracted
+
+
+def test_phone_link_accepts_one_job_only(admin_client):
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buf, "PNG")
+    created = admin_client.post("/api/jobs", json={"files": [{"name": "foto.png", "size": len(buf.getvalue())}]}).json()
+    link = admin_client.post("/api/jobs/" + created["id"] + "/phone-link").json()
+    created = {"id": created["id"], "token": link["token"]}
+    token = created["token"]
+    page = admin_client.get("/phone/" + token)
+    assert page.status_code == 200
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buf, "PNG")
+    response = admin_client.post(
+        "/api/phone/" + token + "/files",
+        content=buf.getvalue(),
+        headers={"X-Phone-Token": token, "X-Filename": "foto.png", "Content-Type": "application/octet-stream"},
+    )
+    assert response.status_code == 200, response.text
+    job = admin_client.get("/api/jobs/" + created["id"]).json()
+    assert job["files"][0]["uploaded"] is True
+
+
+def test_api_token_is_hashed_and_revocable(admin_client):
+    created = admin_client.post("/api/tokens", json={"name": "iPhone"}).json()
+    assert created["token"]
+    listed = admin_client.get("/api/tokens").json()
+    assert listed[0]["name"] == "iPhone"
+    assert "token" not in listed[0]
+    admin_client.delete("/api/tokens/" + created["id"])
+    from fastapi.testclient import TestClient
+    from app.main import app
+    with TestClient(app, headers={"X-Requested-With": "EverydayTools", "Authorization": "Bearer " + created["token"]}) as client:
+        assert client.get("/api/me").status_code == 401

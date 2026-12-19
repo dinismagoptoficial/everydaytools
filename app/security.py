@@ -66,6 +66,19 @@ def ip(request):
 
 
 def session(request: Request):
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        raw = header.split(" ", 1)[1].strip()
+        with connect() as db:
+            row = db.execute("""SELECT u.*, t.scopes FROM api_tokens t JOIN users u ON u.id=t.user_id
+                                WHERE t.token_hash=? AND t.revoked=0 AND (t.expires IS NULL OR t.expires>?) AND u.disabled=0""",
+                             (digest(raw), time.time())).fetchone()
+        if not row:
+            raise HTTPException(401, "unauthorized")
+        user = dict(row)
+        user["csrf"] = ""
+        user["token_scopes"] = set(json_scopes(user.get("scopes")))
+        return user
     token = request.cookies.get("everyday_session", "")
     with connect() as db:
         row = db.execute("""SELECT u.*, s.csrf FROM sessions s JOIN users u ON u.id=s.user_id
@@ -75,7 +88,24 @@ def session(request: Request):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         if not secrets.compare_digest(request.headers.get("x-csrf-token", ""), row["csrf"]):
             raise HTTPException(403, "csrf")
-    return dict(row)
+    user = dict(row)
+    user["token_scopes"] = None
+    return user
+
+
+def json_scopes(value):
+    import json
+    try:
+        data = json.loads(value or "[]")
+    except json.JSONDecodeError:
+        return []
+    return data if isinstance(data, list) else []
+
+
+def require_scope(user, scope):
+    scopes = user.get("token_scopes")
+    if scopes is not None and scope not in scopes and "jobs" not in scopes:
+        raise HTTPException(403, "forbidden")
 
 
 def admin(request: Request):

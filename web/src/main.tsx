@@ -644,6 +644,8 @@ function Application({
             </div>
           )}
           {page === "task" && active && (
+            <>
+            <PhoneLink jobId={active.id} />
             <Options
               key={active.id}
               job={active}
@@ -660,6 +662,7 @@ function Application({
                 void refreshJobs();
               }}
             />
+            </>
           )}
           {["home", "pdf", "convert"].includes(page) && (
             <>
@@ -1325,6 +1328,29 @@ function JobList({
           </div>
         </article>
       ))}
+    </div>
+  );
+}
+
+function PhoneLink({ jobId }: { jobId: string }) {
+  const t = useText();
+  const [url, setUrl] = useState("");
+  const [qr, setQr] = useState("");
+  async function create() {
+    const result = await api<{ path: string }>("/jobs/" + jobId + "/phone-link", "POST");
+    const address = location.origin + result.path;
+    setUrl(address);
+    const qrcode = await import("qrcode");
+    setQr(await qrcode.toDataURL(address, { width: 220, margin: 1 }));
+  }
+  return (
+    <div className="phone-link">
+      <button className="secondary" type="button" onClick={() => void create()}>
+        {t("Enviar do telemóvel", "Send from the phone")}
+      </button>
+      {qr && <img src={qr} alt={t("Código QR para enviar do telemóvel", "QR code to send from the phone")} />}
+      {url && <p className="muted">{url}</p>}
+      <small>{jobId.slice(0, 8)}</small>
     </div>
   );
 }

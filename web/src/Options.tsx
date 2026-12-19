@@ -1,4 +1,4 @@
-import { useState, lazy, Suspense } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { ArrowRight, ChevronLeft, File, X } from "lucide-react";
 import { api, fileSize, type Job, type Tool } from "./api";
 import { useError, useText, useToolCopy } from "./i18n";
@@ -618,6 +618,52 @@ export default function Options({
             )}
             {selected === "video_frame" &&
               selectField("format", t("Formato de saída", "Output format"), ["jpg", "png", "webp"], "jpg")}
+            {selected === "compress_target" && (
+              <>
+                {selectField(
+                  "preset",
+                  t("Limite", "Limit"),
+                  ["email", "form", "whatsapp", "custom"],
+                  "email",
+                  [
+                    t("E-mail, 25 MB", "Email, 25 MB"),
+                    t("Formulário, 2 MB", "Form, 2 MB"),
+                    t("WhatsApp, 16 MB", "WhatsApp, 16 MB"),
+                    t("Outro valor", "Custom"),
+                  ],
+                )}
+                <label>
+                  {t("Tamanho máximo (MB)", "Maximum size (MB)")}
+                  <input
+                    type="number"
+                    min={0.2}
+                    max={200}
+                    value={options.target_mb ?? 5}
+                    onChange={(e) => update("target_mb", +e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+            {selected === "pdf_redact_pii" && (
+              <label>
+                {t("Valores a remover, um por linha", "Values to remove, one per line")}
+                <textarea
+                  rows={6}
+                  value={options.match_text ?? ""}
+                  onChange={(e) => {
+                    update("match_text", e.target.value);
+                    update(
+                      "matches",
+                      e.target.value
+                        .split("\n")
+                        .map((value) => value.trim())
+                        .filter(Boolean)
+                        .map((value) => ({ value })),
+                    );
+                  }}
+                />
+              </label>
+            )}
             {isAudio && (
               <>
                 {selectField(
@@ -736,6 +782,22 @@ export default function Options({
                 : t("Processar ficheiro", "Process file")}
               <ArrowRight size={17} />
             </button>
+            {selected && selected !== "recipe" && (
+              <button
+                className="secondary"
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  await api("/recipes", "POST", {
+                    name: selected,
+                    steps: [{ operation: selected, options }],
+                  });
+                }}
+              >
+                {t("Guardar como receita", "Save as recipe")}
+              </button>
+            )}
+            <RecipeRun jobId={job.id} onRun={onRun} />
           </form>
         )}
         {error && (
@@ -744,6 +806,33 @@ export default function Options({
           </p>
         )}
       </section>
+    </div>
+  );
+}
+
+function RecipeRun({ jobId, onRun }: { jobId: string; onRun: () => void }) {
+  const t = useText();
+  const [recipes, setRecipes] = useState<{ id: string; name: string; steps: { operation: string; options: Record<string, unknown> }[] }[]>([]);
+  useEffect(() => {
+    void api<typeof recipes>("/recipes").then(setRecipes).catch(() => undefined);
+  }, []);
+  if (!recipes.length) return null;
+  return (
+    <div className="recipe-list">
+      <p>{t("Receitas guardadas", "Saved recipes")}</p>
+      {recipes.map((recipe) => (
+        <button
+          key={recipe.id}
+          className="secondary"
+          type="button"
+          onClick={async () => {
+            await api(`/jobs/${jobId}/run`, "POST", { operation: "recipe", options: { steps: recipe.steps } });
+            onRun();
+          }}
+        >
+          {recipe.name}
+        </button>
+      ))}
     </div>
   );
 }

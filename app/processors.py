@@ -919,13 +919,32 @@ def archive_jobs(paths, output, op, options, files):
                 sink.file.close()
 
 
-def process(row, folder):
+def process(row, folder, rename=True):
     options, files = json.loads(row["options"]), json.loads(row["files"])
     paths = [folder / "input" / f"{i}.{f['ext']}" for i, f in enumerate(files)]
     output = folder / "output"
     output.mkdir(exist_ok=True)
     op = row["operation"]
-    if op.startswith("pdf_") or op == "images_pdf":
+    if op in {"compress_target", "clean_share", "scan_pdf", "pdf_find_pii", "pdf_redact_pii", "recipe"}:
+        if op == "compress_target":
+            from .extra import compress_target
+            compress_target(paths, output, options, files)
+        elif op == "clean_share":
+            from .extra import clean_share
+            clean_share(paths, output, files)
+        elif op == "scan_pdf":
+            from .extra import scan_pdf
+            scan_pdf(paths, output, options)
+        elif op == "pdf_find_pii":
+            from .extra import find_pdf_pii
+            find_pdf_pii(paths, output, options)
+        elif op == "pdf_redact_pii":
+            from .extra import redact_pdf_pii
+            redact_pdf_pii(paths, output, options)
+        else:
+            from .extra import run_recipe
+            run_recipe(row, folder)
+    elif op.startswith("pdf_") or op == "images_pdf":
         pdf_jobs(paths, output, op, options)
     elif op.startswith("image_"):
         image_jobs(paths, output, op, options)
@@ -941,7 +960,8 @@ def process(row, folder):
     produced = sorted(p for p in output.iterdir() if p.is_file())
     if not produced:
         raise ValueError("conversion_failed")
-    rename_outputs(produced, files, output)
+    if rename:
+        rename_outputs(produced, files, output)
     produced = sorted(p for p in output.iterdir() if p.is_file())
     if len(produced) > 1:
         with zipfile.ZipFile(output / "all-files.zip", "w", compression=zipfile.ZIP_DEFLATED) as z:

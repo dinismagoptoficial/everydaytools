@@ -13,7 +13,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg libreoffice-writer libreoffice-calc libreoffice-impress ghostscript qpdf \
     ocrmypdf tesseract-ocr-por tesseract-ocr-eng libmagic1 libcairo2 fonts-dejavu-core \
     fonts-liberation fontconfig ca-certificates tini util-linux \
-
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.txt ./
@@ -23,6 +22,7 @@ RUN python /app/scripts/download_model.py /opt/models
 COPY app/ /app/app/
 COPY scripts/ /app/scripts/
 COPY LICENSE THIRD_PARTY_NOTICES.md /app/
+COPY docs/atalhos.md /app/docs/atalhos.md
 COPY --from=frontend /build/web/dist /app/web/dist
 RUN groupadd -g 10001 everyday && useradd -u 10001 -g everyday -M everyday \
     && mkdir -p /data && chown everyday:everyday /data \

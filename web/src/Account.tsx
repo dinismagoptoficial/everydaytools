@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { api, type User } from "./api";
 import { useError, useText, type Language } from "./i18n";
@@ -82,6 +82,7 @@ export default function Account({
             ["account", t("Perfil", "Profile")],
             ["security", t("Segurança", "Security")],
             ["legal", t("Sobre e informação legal", "About and legal")],
+            ["tokens", t("Atalhos", "Shortcuts")],
           ].map(([id, label]) => (
             <button
               key={id}
@@ -99,6 +100,8 @@ export default function Account({
         </div>
         {tab === "legal" ? (
           <Legal />
+        ) : tab === "tokens" ? (
+          <TokenPanel />
         ) : (
           <form onSubmit={save}>
             {tab === "account" ? (
@@ -219,6 +222,55 @@ export default function Account({
           </form>
         )}
       </section>
+    </div>
+  );
+}
+
+function TokenPanel() {
+  const t = useText();
+  const [tokens, setTokens] = useState<{ id: string; name: string; revoked: number }[]>([]);
+  const [created, setCreated] = useState("");
+  async function load() {
+    setTokens(await api("/tokens"));
+  }
+  useEffect(() => {
+    void load();
+  }, []);
+  return (
+    <div>
+      <p className="muted">
+        {t(
+          "O token serve para o atalho do iPhone. Guarda-o agora. Depois só consegues revogá-lo.",
+          "The token is for the iPhone shortcut. Save it now. Later you can only revoke it.",
+        )}
+      </p>
+      <button
+        className="secondary"
+        type="button"
+        onClick={async () => {
+          const result = await api<{ token: string }>("/tokens", "POST", { name: "iPhone" });
+          setCreated(result.token);
+          await load();
+        }}
+      >
+        {t("Criar token", "Create token")}
+      </button>
+      {created && <p className="generated-secret">{created}</p>}
+      <ul>
+        {tokens.map((token) => (
+          <li key={token.id}>
+            {token.name}{" "}
+            {!token.revoked && (
+              <button className="link" type="button" onClick={() => api("/tokens/" + token.id, "DELETE").then(load)}>
+                {t("Revogar", "Revoke")}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p>
+        <a href="/docs-atalhos">{t("Instruções do atalho", "Shortcut instructions")}</a>
+      </p>
     </div>
   );
 }

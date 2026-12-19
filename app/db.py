@@ -108,8 +108,30 @@ def initialize():
             db.execute("ALTER TABLE jobs ADD COLUMN progress INTEGER NOT NULL DEFAULT 0")
             db.execute("ALTER TABLE jobs ADD COLUMN detail TEXT NOT NULL DEFAULT ''")
             db.execute("PRAGMA user_version=5")
-        from .secrets import migrate_smtp_password
+        if db.execute("PRAGMA user_version").fetchone()[0] < 6:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS api_tokens (
+                    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, scopes TEXT NOT NULL,
+                    created REAL NOT NULL, expires REAL, revoked INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS phone_links (
+                    token_hash TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires REAL NOT NULL, created REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS recipes (
+                    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    name TEXT NOT NULL, steps TEXT NOT NULL, created REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS mail_jobs (
+                    message_id TEXT PRIMARY KEY, created REAL NOT NULL
+                );
+                PRAGMA user_version=6;
+            """)
+        from .secrets import migrate_imap_password, migrate_smtp_password
         migrate_smtp_password(db)
+        migrate_imap_password(db)
 
 
 def settings(db=None):

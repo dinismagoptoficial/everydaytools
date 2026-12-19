@@ -246,6 +246,42 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Guarda só o intervalo que indicares.",
     "Keep only the interval you choose.",
   ],
+  compress_target: [
+    "Comprimir até um tamanho",
+    "Compress to a size",
+    "Tenta ficar abaixo do limite que escolheres.",
+    "Try to get under the limit you choose.",
+  ],
+  clean_share: [
+    "Limpar antes de partilhar",
+    "Clean before sharing",
+    "Remove metadados e dados escondidos e mostra o que saiu.",
+    "Remove metadata and hidden data, then show what was removed.",
+  ],
+  scan_pdf: [
+    "Digitalizar para PDF",
+    "Scan to PDF",
+    "Endireita as páginas, limpa e torna o PDF pesquisável.",
+    "Straighten pages, clean them and make a searchable PDF.",
+  ],
+  pdf_find_pii: [
+    "Procurar dados pessoais",
+    "Find personal data",
+    "Lista NIF, IBAN, contactos e outros dados para confirmares.",
+    "List tax numbers, IBAN, contacts and other data for you to confirm.",
+  ],
+  pdf_redact_pii: [
+    "Ocultar dados pessoais",
+    "Redact personal data",
+    "Remove do ficheiro os dados que confirmares.",
+    "Remove the confirmed data from the file.",
+  ],
+  recipe: [
+    "Correr receita",
+    "Run recipe",
+    "Aplica uma sequência de operações guardada.",
+    "Apply a saved sequence of operations.",
+  ],
   archive_create: [
     "Criar arquivo",
     "Create archive",
@@ -420,6 +456,10 @@ const errors: Record<string, [string, string]> = {
   damaged_file: [
     "O ficheiro parece danificado ou incompleto. Exporta-o outra vez a partir do programa original.",
     "The file looks damaged or incomplete. Export it again from the original program.",
+  ],
+  target_not_reached: [
+    "Não foi possível ficar abaixo do tamanho pedido. O resultado mais pequeno ficou acima do limite.",
+    "The requested size could not be reached. The smallest result is still over the limit.",
   ],
   unsupported_codec: [
     "Este ficheiro usa um codec que este servidor não consegue ler. Converte-o primeiro para MP4, MP3 ou WAV.",

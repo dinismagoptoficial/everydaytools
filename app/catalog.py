@@ -55,6 +55,12 @@ OPERATIONS = {
     "audio_trim": (AUDIO, "MEDIUM", "ffmpeg", True),
     "archive_create": (ALLOWED, "LIGHT", None, True),
     "archive_extract": (ARCHIVES, "MEDIUM", None, False),
+    "compress_target": (PDF | IMAGES | VIDEO, "HEAVY", None, False),
+    "clean_share": (IMAGES | PDF | {"docx", "xlsx", "pptx"}, "MEDIUM", None, True),
+    "scan_pdf": (IMAGES, "HEAVY", "ocrmypdf", True),
+    "pdf_find_pii": (PDF, "MEDIUM", None, False),
+    "pdf_redact_pii": (PDF, "MEDIUM", None, False),
+    "recipe": (ALLOWED, "HEAVY", None, True),
 }
 
 

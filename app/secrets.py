@@ -71,6 +71,16 @@ def decrypt_secret(value):
     return AESGCM(load_key()).decrypt(raw[:12], raw[12:], None).decode("utf-8")
 
 
+def migrate_imap_password(db):
+    row = db.execute("SELECT value FROM settings WHERE key='imap_password'").fetchone()
+    if not row:
+        return
+    import json
+    stored = json.loads(row[0]) if row[0] else ""
+    if stored and not str(stored).startswith(PREFIX):
+        db.execute("UPDATE settings SET value=? WHERE key='imap_password'", (json.dumps(encrypt_secret(stored)),))
+
+
 def migrate_smtp_password(db):
     row = db.execute("SELECT value FROM settings WHERE key='smtp_password'").fetchone()
     if not row:

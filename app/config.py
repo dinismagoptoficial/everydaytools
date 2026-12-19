@@ -33,6 +33,14 @@ DEFAULTS = {
     "smtp_password": os.getenv("SMTP_PASSWORD", ""),
     "smtp_from": os.getenv("SMTP_FROM", ""),
     "smtp_public_url": os.getenv("PUBLIC_URL", ""),
+    "imap_enabled": False,
+    "imap_host": "",
+    "imap_port": 993,
+    "imap_user": "",
+    "imap_password": "",
+    "imap_folder": "INBOX",
+    "imap_allowlist": "",
+    "imap_operation": "clean_share",
 }
 JOB_TIMEOUT = int(os.getenv("JOB_TIMEOUT_SECONDS", "900"))
 CLASS_TIMEOUT = {

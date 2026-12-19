@@ -37,7 +37,7 @@ def main():
     except Exception as exc:
         allowed = {"invalid_option", "invalid_pages", "too_many_pages", "pdf_password", "no_images", "no_forms",
                    "archive_limit", "unsafe_archive", "image_too_large", "single_file_required", "too_many_files",
-                   "unsupported_codec", "damaged_file", "conversion_failed"}
+                   "unsupported_codec", "damaged_file", "conversion_failed", "target_not_reached"}
         detail = str(exc)
         code = detail if isinstance(exc, ValueError) and detail in allowed else "conversion_failed"
         log = ""
