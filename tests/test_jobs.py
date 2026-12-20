@@ -291,21 +291,24 @@ def test_existing_text_is_covered_and_rewritten(admin_client, pdf_bytes):
     """Replacing a run hides the original glyphs and puts the new words in their place."""
     jid = upload(admin_client, pdf_bytes)
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_edit', 'options': {'annotations': [
-        {'page': 1, 'type': 'replace', 'x': 0.05, 'y': 0.05, 'w': 0.5, 'h': 0.03,
-         'text': 'Texto substituido', 'size': 12, 'background': '#ffffff', 'color': '#000000'},
+        {'page': 1, 'type': 'replace', 'x': 0.05, 'y': 0.08, 'w': 0.5, 'h': 0.04,
+         'text': 'Texto substituido', 'size': 12, 'background': '#ffffff', 'color': '#000000',
+         'original': 'Private text on first page'},
     ]}})
     folder = finish(jid)
     pages = PdfReader(next((folder / 'output').glob('*.pdf'))).pages
     first = pages[0].extract_text() or ''
     assert 'Texto substituido' in first
+    assert 'Private text on first page' not in first
     assert 'Second page' in (pages[1].extract_text() or '')
 
 
 def test_replacement_shrinks_text_that_would_overflow(admin_client, pdf_bytes):
     jid = upload(admin_client, pdf_bytes)
     admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_edit', 'options': {'annotations': [
-        {'page': 1, 'type': 'replace', 'x': 0.05, 'y': 0.05, 'w': 0.08, 'h': 0.02,
-         'text': 'Uma frase demasiado longa para esta caixa estreita', 'size': 40,
+        {'page': 1, 'type': 'replace', 'x': 0.05, 'y': 0.08, 'w': 0.2, 'h': 0.04,
+         'text': 'Uma frase demasiado longa para esta caixa estreita', 'size': 12,
+         'original': 'Private text on first page', 'wrap': True,
          'background': '#ffffff', 'color': '#000000'},
     ]}})
     folder = finish(jid)

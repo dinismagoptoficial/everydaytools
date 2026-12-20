@@ -370,6 +370,27 @@ def edit_pdf(reader, path, output, options):
     if not isinstance(annotations, list) or len(annotations) > 300:
         raise ValueError("invalid_option")
     face = editor_font()
+    replacements = [
+        item for item in annotations
+        if isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text"))
+    ]
+    for item in replacements:
+        color = item.get("color", "#000000")
+        background = item.get("background", "#ffffff")
+        if not isinstance(color, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            raise ValueError("invalid_option")
+        if not isinstance(background, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", background):
+            raise ValueError("invalid_option")
+    if replacements:
+        rewritten = output.parent / "rewritten.pdf"
+        from .pdf_text import rewrite_text
+        rewrite_text(path, rewritten, replacements, str(options.get("password", "")))
+        path = rewritten
+        reader = PdfReader(path)
+        annotations = [
+            item for item in annotations
+            if not (isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text")))
+        ]
     order = page_selection(options.get("pages", ""), len(reader.pages))
     rotations = options.get("rotations", {}) or {}
     try:

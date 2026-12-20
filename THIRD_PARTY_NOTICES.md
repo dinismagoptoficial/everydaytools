@@ -7,6 +7,7 @@ Everyday Tools source is MIT licensed. Dependencies and system programs keep the
 | FastAPI, Starlette, Uvicorn | MIT / BSD-3-Clause | HTTP API; https://github.com/fastapi/fastapi |
 | argon2-cffi | MIT | Argon2id; https://github.com/hynek/argon2-cffi |
 | pypdf | BSD-3-Clause | PDF manipulation; https://github.com/py-pdf/pypdf |
+| pikepdf / qpdf | MPL-2.0 / Apache-2.0 | Content-stream text edits; https://github.com/pikepdf/pikepdf |
 | pypdfium2 / PDFium | Apache-2.0 or BSD-3-Clause / BSD-style plus bundled notices | Rendering; https://github.com/pypdfium2-team/pypdfium2 |
 | ReportLab | BSD | PDF overlays; https://www.reportlab.com/ |
 | Pillow / pillow-heif | HPND / BSD-3-Clause; libheif LGPL | Image processing; https://github.com/python-pillow/Pillow; https://github.com/bigcat88/pillow_heif |
