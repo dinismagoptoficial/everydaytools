@@ -824,13 +824,6 @@ main {
   padding: 0 6px;
   color: #bbb;
 }
-.expiry {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 9px;
-  color: #a0a1a8;
-}
 .job-status {
   display: flex;
   flex-direction: column;
@@ -2289,9 +2282,6 @@ table .link {
   }
   .job-info > p {
     font-size: 10px;
-  }
-  .expiry {
-    font-size: 9px;
   }
   .job-actions {
     gap: 10px;
@@ -3888,7 +3878,6 @@ h1 {
 small,
 .job-info > p,
 .job-info > strong,
-.expiry,
 .job-status small,
 .state,
 .tool-copy p,
