@@ -51,7 +51,12 @@ type Mark = {
   background?: string;
   action?: string;
   sourceRun?: Run;
+  sourceRuns?: Run[];
   sourcePicture?: PageImage;
+  original?: string;
+  wrap?: boolean;
+  leading?: number;
+  align?: string;
 };
 export default function PdfEditor({
   jobId,
@@ -85,7 +90,7 @@ export default function PdfEditor({
     [image, setImage] = useState("");
   const [rendering, setRendering] = useState(true);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [editing, setEditing] = useState<{ run: Run; draft: string }>();
+  const [editing, setEditing] = useState<{ run: Run; draft: string; runs: Run[] }>();
   const [selected, setSelected] = useState(-1);
   const [dragPage, setDragPage] = useState<number | null>(null);
   const [wide, setWide] = useState(true);
@@ -340,6 +345,7 @@ export default function PdfEditor({
         background: behind(run),
         action,
         sourceRun: run,
+        original: run.text,
       },
     ];
     if (words !== null)
@@ -362,28 +368,59 @@ export default function PdfEditor({
     setEditing(undefined);
   }
 
-  function replaceRun(run: Run, value: string) {
+  function paragraphOf(run: Run) {
+    const ordered = [...runs].sort((a, b) => a.y - b.y || a.x - b.x);
+    const group = [run];
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const item of ordered) {
+        if (group.includes(item)) continue;
+        const near = group.some(
+          (member) =>
+            Math.abs(member.x - item.x) < 8 &&
+            Math.abs(member.size - item.size) < 0.6 &&
+            Math.abs(member.y - item.y) < Math.max(member.h, item.h) * 1.8,
+        );
+        if (near) {
+          group.push(item);
+          changed = true;
+        }
+      }
+    }
+    return group.sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+  function replaceRun(run: Run, value: string, group = [run]) {
     const action = String(++actionCount.current);
-    (hiddenRuns.current[page] ??= new Set()).add(runKey(run));
+    const left = Math.min(...group.map((item) => item.x));
+    const top = Math.min(...group.map((item) => item.y));
+    const right = Math.max(...group.map((item) => item.x + item.w));
+    const bottom = Math.max(...group.map((item) => item.y + item.h));
+    for (const item of group) (hiddenRuns.current[page] ??= new Set()).add(runKey(item));
     setUndone([]);
     setMarks((previous) => [
       ...previous,
       {
         page,
         type: "replace",
-        x: run.x / dimensions.w,
-        y: run.y / dimensions.h,
-        w: run.w / dimensions.w,
-        h: run.h / dimensions.h,
+        x: left / dimensions.w,
+        y: top / dimensions.h,
+        w: (right - left) / dimensions.w,
+        h: (bottom - top) / dimensions.h,
         text: value,
         size: run.size,
         color: ink(run),
         background: behind(run),
         action,
         sourceRun: run,
+        sourceRuns: group,
+        original: group.map((item) => item.text).join(""),
+        wrap: group.length > 1 || value.includes("\n"),
+        leading: run.size * 1.2,
+        align: "left",
       },
     ]);
-    setRuns((previous) => previous.filter((item) => item !== run));
+    setRuns((previous) => previous.filter((item) => !group.includes(item)));
     setEditing(undefined);
   }
 
@@ -622,11 +659,12 @@ export default function PdfEditor({
       const source = removed.find(
         (mark) => mark.sourceRun || mark.sourcePicture,
       );
-      if (source?.sourceRun) {
-        hiddenRuns.current[source.page]?.delete(runKey(source.sourceRun));
-        if (source.page === page)
-          setRuns((items) => [...items, source.sourceRun!]);
+      const restored = source?.sourceRuns ?? (source?.sourceRun ? [source.sourceRun] : []);
+      for (const run of restored) {
+        hiddenRuns.current[source!.page]?.delete(runKey(run));
       }
+      if (restored.length && source?.page === page)
+        setRuns((items) => [...items, ...restored]);
       if (source?.sourcePicture) {
         hiddenPictures.current[source.page]?.delete(
           pictureKey(source.sourcePicture),
@@ -645,11 +683,12 @@ export default function PdfEditor({
     const group = undone.at(-1);
     if (!group) return;
     const source = group.find((mark) => mark.sourceRun || mark.sourcePicture);
-    if (source?.sourceRun) {
+    const hidden = source?.sourceRuns ?? (source?.sourceRun ? [source.sourceRun] : []);
+    if (hidden.length && source) {
       hiddenRuns.current[source.page] ??= new Set();
-      hiddenRuns.current[source.page].add(runKey(source.sourceRun));
+      for (const run of hidden) hiddenRuns.current[source.page].add(runKey(run));
       if (source.page === page)
-        setRuns((items) => items.filter((run) => runKey(run) !== runKey(source.sourceRun!)));
+        setRuns((items) => items.filter((run) => !hidden.some((item) => runKey(item) === runKey(run))));
     }
     if (source?.sourcePicture) {
       hiddenPictures.current[source.page] ??= new Set();
@@ -719,7 +758,7 @@ export default function PdfEditor({
               }
               onKeyDown={(event) => {
                 if (event.key === "Enter")
-                  replaceRun(editing.run, editing.draft);
+                  replaceRun(editing.run, editing.draft, editing.runs);
                 if (event.key === "Escape") setEditing(undefined);
               }}
             />
@@ -747,7 +786,7 @@ export default function PdfEditor({
             </button>
             <button
               className="primary compact"
-              onClick={() => replaceRun(editing.run, editing.draft)}
+              onClick={() => replaceRun(editing.run, editing.draft, editing.runs)}
             >
               {t("Trocar aqui", "Replace here")}
             </button>
@@ -1013,7 +1052,11 @@ export default function PdfEditor({
                     onPointerDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                       event.stopPropagation();
-                      setEditing({ run, draft: run.text });
+                      setEditing({
+                        run,
+                        draft: paragraphOf(run).map((item) => item.text).join("\n"),
+                        runs: paragraphOf(run),
+                      });
                     }}
                   />
                 ))}
@@ -1393,7 +1436,7 @@ export default function PdfEditor({
           onClick={() =>
             onSave({
               annotations: marks.map(
-                ({ action, sourceRun, sourcePicture, ...mark }) => mark,
+                ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
               ),
               pages: order.join(","),
               rotations,

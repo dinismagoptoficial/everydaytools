@@ -1,0 +1,190 @@
+import io
+from pathlib import Path
+
+import pikepdf
+from pypdf import PdfReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen import canvas
+
+from app.pdf_text import rewrite_text
+from conftest import upload
+from test_jobs import finish
+
+
+def _save(draw):
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    draw(page)
+    page.save()
+    return buf.getvalue()
+
+
+def _edit(data, annotation, tmp_path):
+    source = tmp_path / "in.pdf"
+    dest = tmp_path / "out.pdf"
+    source.write_bytes(data)
+    rewrite_text(source, dest, [annotation])
+    return dest
+
+
+def test_type1_rewrite_removes_the_original_words(tmp_path):
+    data = _save(lambda page: page.drawString(40, 750, "Private text on first page"))
+    dest = _edit(data, {
+        "page": 1, "x": 0.04, "y": 0.03, "w": 0.55, "h": 0.04,
+        "text": "Texto novo", "size": 12, "color": "#000000",
+        "original": "Private text on first page",
+    }, tmp_path)
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "Texto novo" in text
+    assert "Private text" not in text
+    raw = dest.read_bytes()
+    assert b"/Subtype /Image" not in raw
+
+
+def test_truetype_rewrite_keeps_embedded_font_when_glyphs_exist(tmp_path):
+    pdfmetrics.registerFont(TTFont("DejaVu", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"))
+    data = _save(lambda page: (page.setFont("DejaVu", 14), page.drawString(48, 700, "Texto original")))
+    dest = _edit(data, {
+        "page": 1, "x": 0.05, "y": 0.08, "w": 0.5, "h": 0.05,
+        "text": "original", "size": 14, "color": "#000000",
+        "original": "Texto original",
+    }, tmp_path)
+    pdf = pikepdf.open(dest)
+    fonts = [str(font.get("/BaseFont", "")) for font in pdf.pages[0].Resources.Font.values()]
+    assert any("DejaVu" in name for name in fonts)
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "original" in text
+    assert "Texto original" not in text
+
+
+def test_missing_glyph_uses_a_bundled_font(tmp_path):
+    data = _save(lambda page: page.drawString(40, 750, "Hello"))
+    dest = _edit(data, {
+        "page": 1, "x": 0.04, "y": 0.03, "w": 0.4, "h": 0.04,
+        "text": "Ação", "size": 12, "color": "#000000", "original": "Hello",
+    }, tmp_path)
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "Ação" in text
+    assert "Hello" not in text
+
+
+def _cid_pdf(path: Path):
+    font_bytes = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf").read_bytes()
+    pdf = pikepdf.Pdf.new()
+    fontfile = pdf.make_stream(font_bytes)
+    descriptor = pikepdf.Dictionary(
+        Type=pikepdf.Name.FontDescriptor,
+        FontName=pikepdf.Name("/DejaVuSans"),
+        Flags=4,
+        FontBBox=[-100, -200, 1000, 900],
+        ItalicAngle=0,
+        Ascent=800,
+        Descent=-200,
+        CapHeight=700,
+        StemV=80,
+        FontFile2=fontfile,
+    )
+    cid = pdf.make_indirect(pikepdf.Dictionary(
+        Type=pikepdf.Name.Font,
+        Subtype=pikepdf.Name.CIDFontType2,
+        BaseFont=pikepdf.Name("/DejaVuSans"),
+        CIDSystemInfo=pikepdf.Dictionary(Registry="Adobe", Ordering="Identity", Supplement=0),
+        FontDescriptor=descriptor,
+        DW=600,
+        CIDToGIDMap=pikepdf.Name.Identity,
+    ))
+    # Glyph ids are not identity for DejaVu, so draw with a ToUnicode map built
+    # from the characters we actually emit through a TrueType cmap via fontTools-free codes.
+    # Use WinAnsi-like sequential codes matching the embedded font's character order is unreliable.
+    # Fall back to a Type0 font whose codes are Unicode code points and a matching ToUnicode CMap.
+    tounicode = pdf.make_stream(
+        b"/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        b"2 beginbfchar\n<0041> <0041>\n<0042> <0042>\nendbfchar\n"
+        b"endcmap\nend\nend\n"
+    )
+    type0 = pdf.make_indirect(pikepdf.Dictionary(
+        Type=pikepdf.Name.Font,
+        Subtype=pikepdf.Name.Type0,
+        BaseFont=pikepdf.Name("/DejaVuSans"),
+        Encoding=pikepdf.Name("/Identity-H"),
+        DescendantFonts=[cid],
+        ToUnicode=tounicode,
+    ))
+    page = pdf.add_blank_page(page_size=(300, 200))
+    page.Resources = pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=type0))
+    page.Contents = pdf.make_stream(b"BT /F1 16 Tf 40 120 Td <00410042> Tj ET")
+    pdf.save(path)
+
+
+def test_cid_rewrite_replaces_identity_h_text(tmp_path):
+    source = tmp_path / "cid.pdf"
+    _cid_pdf(source)
+    dest = tmp_path / "cid-out.pdf"
+    rewrite_text(source, dest, [{
+        "page": 1, "x": 0.05, "y": 0.25, "w": 0.5, "h": 0.2,
+        "text": "BA", "size": 16, "color": "#000000", "original": "AB",
+    }])
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "BA" in text
+    assert "AB" not in text
+
+
+def test_paragraph_reflow_wraps_inside_the_box(tmp_path):
+    def draw(page):
+        page.drawString(40, 700, "First line of the paragraph")
+        page.drawString(40, 684, "Second line of the paragraph")
+    dest = _edit(_save(draw), {
+        "page": 1, "x": 0.05, "y": 0.08, "w": 0.28, "h": 0.08,
+        "text": "A longer replacement that must wrap",
+        "size": 12, "color": "#000000", "wrap": True, "leading": 14,
+        "original": "First line of the paragraphSecond line of the paragraph",
+    }, tmp_path)
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "longer replacement" in text
+    assert "First line" not in text
+    assert text.count("\n") >= 2
+
+
+def test_form_fields_survive_a_text_rewrite(admin_client):
+    buf = io.BytesIO()
+    form = canvas.Canvas(buf)
+    form.drawString(40, 740, "Keep this label")
+    form.acroForm.textfield(name="name", x=30, y=700, width=200, height=20, value="Everyday")
+    form.showPage()
+    form.save()
+    jid = upload(admin_client, buf.getvalue(), "form.pdf")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_edit", "options": {"annotations": [
+        {"page": 1, "type": "replace", "x": 0.04, "y": 0.04, "w": 0.4, "h": 0.04,
+         "text": "Label edited", "size": 12, "color": "#000000", "original": "Keep this label"},
+    ]}})
+    folder = finish(jid)
+    edited = PdfReader(next((folder / "output").glob("*.pdf")))
+    assert edited.get_fields()["name"]["/V"] == "Everyday"
+    text = edited.pages[0].extract_text() or ""
+    assert "Label edited" in text
+    assert "Keep this label" not in text
+
+
+def test_scanned_page_is_not_rasterised_by_a_text_edit(admin_client):
+    from PIL import Image
+    image = io.BytesIO()
+    Image.new("RGB", (120, 80), "white").save(image, "PNG")
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    scan = Path("/tmp/scan-page.png")
+    scan.write_bytes(image.getvalue())
+    page.drawImage(str(scan), 40, 700, 120, 80)
+    page.save()
+    jid = upload(admin_client, buf.getvalue(), "scan.pdf")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_edit", "options": {"annotations": [
+        {"page": 1, "type": "replace", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.05,
+         "text": "no text here", "size": 12, "color": "#000000"},
+    ]}})
+    folder = finish(jid)
+    edited = next((folder / "output").glob("*.pdf"))
+    pdf = pikepdf.open(edited)
+    resources = pdf.pages[0].get("/Resources", {})
+    assert "/XObject" in resources
+    assert (PdfReader(edited).pages[0].extract_text() or "").strip() == ""
