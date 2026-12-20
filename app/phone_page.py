@@ -2,7 +2,6 @@ def page(language="en"):
     pt = language == "pt-PT"
     title = "Enviar para o Everyday Tools" if pt else "Send to Everyday Tools"
     heading = "Enviar ficheiros" if pt else "Send files"
-    note = "Os ficheiros entram só nesta tarefa. A ligação expira em breve." if pt else "Files go only to this task. The link expires soon."
     send = "Enviar" if pt else "Send"
     empty = "Escolhe pelo menos um ficheiro." if pt else "Choose at least one file."
     sending = "A enviar " if pt else "Sending "
@@ -29,7 +28,6 @@ button{{display:block;width:100%;min-height:48px;margin-top:12px;border:0;backgr
 <body>
 <main>
 <h1>{heading}</h1>
-<p>{note}</p>
 <input id="file" type="file" accept="image/*,.pdf,.heic,.jpg,.jpeg,.png" capture="environment" multiple>
 <button id="send" type="button">{send}</button>
 <p id="status" role="status"></p>
