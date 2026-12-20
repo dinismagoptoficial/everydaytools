@@ -1443,6 +1443,7 @@ export default function PdfEditor({
                       const delta = direction[event.key];
                       if (!delta) return;
                       event.preventDefault();
+                      event.stopPropagation();
                       const amount = event.shiftKey ? 10 : 1;
                       const dx =
                         (delta[0] * amount) /
