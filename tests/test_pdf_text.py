@@ -123,7 +123,7 @@ def test_edit_preview_returns_the_rewritten_page(admin_client):
 
 def test_moving_a_picture_relocates_the_drawing(tmp_path):
     from app.pdf_text import move_drawings
-    source = Path("/workspace/web/e2e/fixtures/editable.pdf")
+    source = Path(__file__).resolve().parents[1] / "web" / "e2e" / "fixtures" / "editable.pdf"
     dest = tmp_path / "moved.pdf"
     move_drawings(source, dest, [{
         "page": 1,
