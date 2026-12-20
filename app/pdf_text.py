@@ -286,6 +286,49 @@ def _wrap(text, face, size, width):
     return lines
 
 
+def replace_all(source, destination, find, replacement, password=""):
+    if not find or len(find) > 200 or len(replacement) > 1000:
+        raise ValueError("invalid_option")
+    pdf = pikepdf.open(source, password=password or "")
+    overlays = {}
+    for page_number, page in enumerate(pdf.pages, start=1):
+        instructions, shows = _shows(page)
+        changed = [show for show in shows if find in show["text"]]
+        if not changed:
+            continue
+        rewritten = []
+        drop = {show["index"]: show for show in changed}
+        for index, (operands, operator) in enumerate(instructions):
+            show = drop.get(index)
+            if show is None:
+                rewritten.append((operands, operator))
+                continue
+            new_text = show["text"].replace(find, replacement)
+            encoded = show["font"].encode(new_text) if new_text else b""
+            if encoded is not None:
+                rewritten.append(([pikepdf.String(encoded)], pikepdf.Operator("Tj")))
+            else:
+                rewritten.append(([show["w"], 0], pikepdf.Operator("Td")))
+                if new_text:
+                    overlays.setdefault(page_number, []).append({
+                        "text": new_text,
+                        "x": show["x"],
+                        "y": show["y"],
+                        "w": max(show["w"], 12),
+                        "size": show["size"],
+                        "color": show["color"],
+                        "font": show["font"],
+                        "leading": show["size"] * 1.2,
+                        "align": "left",
+                        "wrap": False,
+                    })
+        page.Contents = pdf.make_stream(unparse_content_stream(rewritten))
+    if overlays:
+        _paint(pdf, overlays)
+    pdf.save(destination)
+    pdf.close()
+
+
 def rewrite_text(source, destination, edits, password=""):
     pdf = pikepdf.open(source, password=password or "")
     overlays = {}
