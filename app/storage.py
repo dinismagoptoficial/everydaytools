@@ -135,7 +135,10 @@ def delete_job(job_id):
 def cleanup():
     now = time.time()
     with connect() as db:
-        expired = [r[0] for r in db.execute("SELECT id FROM jobs WHERE expires<=? OR deleting=1", (now,))]
+        expired = [r[0] for r in db.execute(
+            "SELECT id FROM jobs WHERE expires<=? OR deleting=1 OR (ready=0 AND state='PENDING' AND created<=?)",
+            (now, now - 20 * 60),
+        )]
     for job_id in expired:
         delete_job(job_id)
     with connect(True) as db:
