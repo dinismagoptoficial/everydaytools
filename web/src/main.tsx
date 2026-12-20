@@ -1125,18 +1125,6 @@ function JobList({
               )}{" "}
               min {t("", "ago")}
             </p>
-            <small className="expiry">
-              <Clock3 size={12} />
-              {t(
-                "Será eliminado automaticamente em",
-                "Automatically deleted in",
-              )}{" "}
-              {Math.max(
-                0,
-                Math.ceil((job.expires * 1000 - Date.now()) / 60000),
-              )}{" "}
-              min
-            </small>
             {job.error && <p className="job-error">{errorText(job.error)}</p>}
           </div>
           <div className="job-status">
