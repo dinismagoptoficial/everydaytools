@@ -1,4 +1,5 @@
 import hashlib
+import os
 import re
 import secrets
 import time
@@ -123,11 +124,16 @@ def admin(request: Request):
     return user
 
 
+def cookie_secure(request):
+    public = os.getenv("PUBLIC_URL", "")
+    return config.COOKIE_SECURE or request.url.scheme == "https" or public.startswith("https://")
+
+
 def new_session(db, response, user_id, request):
     old = request.cookies.get("everyday_session", "")
     db.execute("DELETE FROM sessions WHERE token=?", (digest(old),))
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token), user_id, csrf, time.time() + config.SESSION_SECONDS))
-    response.set_cookie("everyday_session", token, httponly=True, secure=config.COOKIE_SECURE or request.url.scheme == "https",
+    response.set_cookie("everyday_session", token, httponly=True, secure=cookie_secure(request),
                         samesite="lax", max_age=config.SESSION_SECONDS, path="/")
     return csrf
