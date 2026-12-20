@@ -248,4 +248,16 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
     page.getByAltText("Código QR para enviar do telemóvel"),
   ).toBeVisible();
   await expect(page.getByText(/\/phone\//)).toBeVisible();
+  await page.getByRole("button", { name: "Voltar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Ficheiros", exact: true }),
+  ).toBeVisible();
+  const leftover = await page.evaluate(async () => {
+    const jobs = await (await fetch("/api/jobs")).json();
+    return jobs.filter(
+      (job: { state: string; ready: number; files: unknown[] }) =>
+        job.state === "PENDING" && !job.ready && job.files.length === 0,
+    ).length;
+  });
+  expect(leftover).toBe(0);
 });
