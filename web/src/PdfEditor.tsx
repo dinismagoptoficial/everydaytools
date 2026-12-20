@@ -387,6 +387,24 @@ export default function PdfEditor({
     setEditing(undefined);
   }
 
+  function sameColumn(a: Run, b: Run) {
+    const overlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const narrower = Math.max(1, Math.min(a.w, b.w));
+    const left = Math.abs(a.x - b.x) < 10;
+    const right = Math.abs(a.x + a.w - (b.x + b.w)) < 10;
+    const center = Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < 12;
+    return overlap > narrower * 0.45 || left || right || center;
+  }
+  function paragraphAlign(group: Run[]) {
+    if (group.length < 2) return "left";
+    const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+    const left = spread(group.map((item) => item.x));
+    const right = spread(group.map((item) => item.x + item.w));
+    const center = spread(group.map((item) => item.x + item.w / 2));
+    if (right < 8 && left > 8) return "right";
+    if (center < 8 && left > 8) return "center";
+    return "left";
+  }
   function paragraphOf(run: Run) {
     const ordered = [...runs].sort((a, b) => a.y - b.y || a.x - b.x);
     const group = [run];
@@ -395,12 +413,16 @@ export default function PdfEditor({
       changed = false;
       for (const item of ordered) {
         if (group.includes(item)) continue;
-        const near = group.some(
-          (member) =>
-            Math.abs(member.x - item.x) < 8 &&
-            Math.abs(member.size - item.size) < 0.6 &&
-            Math.abs(member.y - item.y) < Math.max(member.h, item.h) * 1.8,
-        );
+        const near = group.some((member) => {
+          const gap = Math.abs(member.y - item.y);
+          const sameLine = gap < Math.max(member.h, item.h) * 0.45;
+          return (
+            !sameLine &&
+            sameColumn(member, item) &&
+            Math.abs(member.size - item.size) < 0.8 &&
+            gap < Math.max(member.h, item.h) * 1.85
+          );
+        });
         if (near) {
           group.push(item);
           changed = true;
@@ -436,7 +458,7 @@ export default function PdfEditor({
         original: group.map((item) => item.text).join(""),
         wrap: group.length > 1 || value.includes("\n"),
         leading: run.size * 1.2,
-        align: "left",
+        align: paragraphAlign(group),
       },
     ]);
     setRuns((previous) => previous.filter((item) => !group.includes(item)));
