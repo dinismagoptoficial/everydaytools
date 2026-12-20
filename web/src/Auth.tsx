@@ -131,7 +131,6 @@ export default function Auth({
           />
           <span>Everyday Tools</span>
         </div>
-        <p>{t("Conversor de ficheiros no teu servidor.", "File conversion on your own server.")}</p>
       </div>
       <div className="auth-form">
         {mode === "setup" && (
@@ -150,32 +149,24 @@ export default function Auth({
                   ? t("Nova palavra-passe", "New password")
                   : t("Entrar", "Sign in")}
         </h1>
-        <p className="muted">
-          {mode === "setup"
-            ? t(
-                "Cria a conta de administrador.",
-                "Create the administrator account.",
-              )
-            : mode === "recover"
+        {(mode === "setup" || mode === "recover" || mode === "reset") && (
+          <p className="muted">
+            {mode === "setup"
               ? t(
-                  "Recebe uma ligação segura para definires uma nova palavra-passe.",
-                  "Receive a secure link to set a new password.",
+                  "Cria a conta de administrador.",
+                  "Create the administrator account.",
                 )
-              : mode === "reset"
+              : mode === "recover"
                 ? t(
+                    "Recebe uma ligação segura para definires uma nova palavra-passe.",
+                    "Receive a secure link to set a new password.",
+                  )
+                : t(
                     "Escolhe uma nova palavra-passe para a tua conta.",
                     "Choose a new password for your account.",
-                  )
-                : mode === "register"
-                  ? t(
-                      "Cria a tua conta para começares a utilizar as ferramentas.",
-                      "Create your account to start using the tools.",
-                    )
-                  : t(
-                      "Entra para aceder às tuas ferramentas e ficheiros.",
-                      "Sign in to access your tools and files.",
-                    )}
-        </p>
+                  )}
+          </p>
+        )}
         <form onSubmit={submit}>
           {!(mode === "setup" && step > 1) && (
             <>

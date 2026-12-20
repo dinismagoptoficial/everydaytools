@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import "./portuguese";
 import { Buffer } from "node:buffer";
 const email = "family@example.test";
 const password = "test-only-password-123";
@@ -27,6 +28,7 @@ test("setup, local tools, upload, conversion, download, deletion and mobile", as
     await page.getByLabel(/^Palavra-passe/).fill(password);
     await page.getByRole("button", { name: "Continuar", exact: true }).click();
     await expect(page.getByLabel("Retenção (minutos)")).toHaveValue("60");
+    await page.getByLabel("Idioma principal").selectOption("pt-PT");
     await page.getByRole("button", { name: "Continuar", exact: true }).click();
     await expect(
       page.getByText("Configurar recuperação por e-mail agora"),

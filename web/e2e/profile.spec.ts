@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import './portuguese';
 import AxeBuilder from '@axe-core/playwright';
 
 test('account profile, language, email, password and legal information', async ({ page }) => {

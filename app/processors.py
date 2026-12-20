@@ -354,23 +354,48 @@ def annotation_rect(a, width, height):
     return x, y, w, h
 
 
+def editor_font():
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    path = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    if path.is_file():
+        if "EverydaySans" not in pdfmetrics.getRegisteredFontNames():
+            pdfmetrics.registerFont(TTFont("EverydaySans", str(path)))
+        return "EverydaySans"
+    return "Helvetica"
+
+
 def edit_pdf(reader, path, output, options):
     annotations = options.get("annotations", [])
     if not isinstance(annotations, list) or len(annotations) > 300:
         raise ValueError("invalid_option")
-    writer = PdfWriter()
+    face = editor_font()
     order = page_selection(options.get("pages", ""), len(reader.pages))
-    for idx in order:
-        page = PdfWriter().add_page(reader.pages[idx])
-        page.transfer_rotation_to_content()
-        from pypdf import Transformation
-        left, bottom = float(page.cropbox.left), float(page.cropbox.bottom)
-        width, height = float(page.cropbox.width), float(page.cropbox.height)
-        page.add_transformation(Transformation().translate(-left, -bottom))
-        page.mediabox.lower_left = page.cropbox.lower_left = (0, 0)
-        page.mediabox.upper_right = page.cropbox.upper_right = (width, height)
+    rotations = options.get("rotations", {}) or {}
+    try:
+        has_forms = bool(reader.get_fields())
+    except Exception:
+        has_forms = False
+    redacts = any(isinstance(item, dict) and item.get("type") == "redact" for item in annotations)
+    keep_forms = has_forms and not redacts and order == list(range(len(reader.pages))) and not any(int(value or 0) for value in rotations.values())
+    writer = PdfWriter()
+    if keep_forms:
+        writer.append(reader)
+    for position, idx in enumerate(order):
+        if keep_forms:
+            page = writer.pages[position]
+            width, height = float(page.cropbox.width), float(page.cropbox.height)
+        else:
+            page = PdfWriter().add_page(reader.pages[idx])
+            page.transfer_rotation_to_content()
+            from pypdf import Transformation
+            left, bottom = float(page.cropbox.left), float(page.cropbox.bottom)
+            width, height = float(page.cropbox.width), float(page.cropbox.height)
+            page.add_transformation(Transformation().translate(-left, -bottom))
+            page.mediabox.lower_left = page.cropbox.lower_left = (0, 0)
+            page.mediabox.upper_right = page.cropbox.upper_right = (width, height)
         items = [a for a in annotations if a.get("page") == idx + 1]
-        flattened = [a for a in items if a.get("type") in {"redact", "replace"}]
+        flattened = [a for a in items if a.get("type") == "redact"]
         if flattened:
             # Rebuild edited pages from pixels. Replaced words and pictures are
             # removed from the page data instead of merely being hidden below an overlay.
@@ -389,6 +414,8 @@ def edit_pdf(reader, path, output, options):
             pdf.drawImage(ImageReader(im), 0, 0, width, height)
             pdf.save()
             page = PdfWriter(clone_from=io.BytesIO(buf.getvalue())).pages[0]
+            if keep_forms:
+                writer.pages[position] = page
         buf = io.BytesIO()
         c = canvas.Canvas(buf, pagesize=(width, height))
         for a in items:
@@ -412,7 +439,6 @@ def edit_pdf(reader, path, output, options):
                 c.setFillColor(cover)
                 c.rect(x - 0.6, y - 0.6, w + 1.2, h + 1.2, fill=1, stroke=0)
                 c.setFillColor(color)
-                face = "Helvetica-Bold" if a.get("bold") else "Helvetica-Oblique" if a.get("italic") else "Helvetica"
                 body = str(a.get("text", ""))[:1000]
                 point_size = number(a, "size", 12, 4, 200)
                 if body:
@@ -422,7 +448,7 @@ def edit_pdf(reader, path, output, options):
                 c.setFont(face, point_size)
                 c.drawString(x, y + max(0, (h - point_size * 0.72) / 2), body)
             elif kind in ("text", "signature"):
-                c.setFont("Helvetica-Oblique" if kind == "signature" else "Helvetica", number(a, "size", 16, 6, 100))
+                c.setFont(face, number(a, "size", 16, 6, 100))
                 c.drawString(x, y, str(a.get("text", ""))[:1000])
             elif kind == "highlight":
                 c.setFillColorRGB(1, 0.85, 0)
@@ -455,12 +481,13 @@ def edit_pdf(reader, path, output, options):
         overlay = PdfReader(io.BytesIO(buf.getvalue()))
         if overlay.pages:
             page.merge_page(overlay.pages[0])
-        rotation = options.get("rotations", {}).get(str(idx + 1), 0)
+        rotation = rotations.get(str(idx + 1), 0)
         if rotation not in (0, 90, 180, 270):
             raise ValueError("invalid_option")
         if rotation:
             page.rotate(rotation)
-        writer.add_page(page)
+        if not keep_forms:
+            writer.add_page(page)
     writer.write(output / "edited.pdf")
 
 

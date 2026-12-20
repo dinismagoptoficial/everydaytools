@@ -90,6 +90,25 @@ function Entry({
   );
 }
 
+function RetentionNote() {
+  const t = useText();
+  const [minutes, setMinutes] = useState<number>();
+  useEffect(() => {
+    api<{ retention_minutes: number }>("/status")
+      .then((status) => setMinutes(status.retention_minutes))
+      .catch(() => undefined);
+  }, []);
+  if (!minutes) return null;
+  return (
+    <p className="muted">
+      {t(
+        `Os ficheiros são eliminados após ${minutes} minutos.`,
+        `Files are deleted after ${minutes} minutes.`,
+      )}
+    </p>
+  );
+}
+
 export default function Legal({
   onReady,
   variant = "embedded",
@@ -156,6 +175,7 @@ export default function Legal({
         </span>
       </div>
 
+      <RetentionNote />
       <div className="legal-list">
         {data.documents[lang].map((section) => (
           <Entry

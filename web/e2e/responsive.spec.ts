@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import "./portuguese";
 
 const sizes = [
   { name: "phone-compact", width: 320, height: 700 },

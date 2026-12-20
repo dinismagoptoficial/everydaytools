@@ -139,15 +139,7 @@ export default function Options({
                     `${job.files.length} files selected`,
                   )}
             </strong>
-            <small>
-              {fileSize(job.files.reduce((n, f) => n + f.size, 0))} ·{" "}
-              {t("Eliminação automática em", "Automatic deletion in")}{" "}
-              {Math.max(
-                0,
-                Math.ceil((job.expires * 1000 - Date.now()) / 60000),
-              )}{" "}
-              min
-            </small>
+            <small>{fileSize(job.files.reduce((n, f) => n + f.size, 0))}</small>
           </div>
         </div>
         {!selected ? (
@@ -162,7 +154,6 @@ export default function Options({
               >
                 <div>
                   <strong>{copy(tool.id)}</strong>
-                  <small>{copy(tool.id, true)}</small>
                 </div>
                 <ArrowRight size={18} />
               </button>
@@ -202,7 +193,6 @@ export default function Options({
             }}
             className="options-form"
           >
-            <p className="muted">{copy(selected, true)}</p>
             {isImage &&
               selected !== "image_background" &&
               (keepsFormat

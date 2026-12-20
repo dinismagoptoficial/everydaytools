@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import "./portuguese";
 import path from "node:path";
 
 const email = "family@example.test";
@@ -54,6 +55,12 @@ test("edit existing PDF text and pictures on desktop and mobile", async ({
   const text = editor.getByLabel("Substituir este texto");
   await text.fill("Texto corrigido");
   await editor.getByRole("button", { name: "Trocar aqui" }).click();
+  await expect(editor.locator(".annotation-layer text")).toContainText(
+    "Texto corrigido",
+  );
+  await editor.getByRole("button", { name: "Desfazer" }).click();
+  await expect(editor.locator(".text-run").first()).toBeVisible();
+  await editor.getByRole("button", { name: "Refazer" }).click();
   await expect(editor.locator(".annotation-layer text")).toContainText(
     "Texto corrigido",
   );
