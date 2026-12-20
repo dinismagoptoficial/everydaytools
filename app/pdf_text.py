@@ -286,6 +286,65 @@ def _wrap(text, face, size, width):
     return lines
 
 
+def _has_picture(page):
+    resources = page.get("/Resources", {})
+    objects = resources.get("/XObject", {}) if resources is not None else {}
+    for item in objects.values():
+        if str(item.get("/Subtype", "")) in {"/Image", "/Form"}:
+            return True
+    return False
+
+
+def redact_text(source, destination, boxes, password=""):
+    pdf = pikepdf.open(source, password=password or "")
+    handled = set()
+    by_page = {}
+    for box in boxes:
+        by_page.setdefault(int(box.get("page", 1)), []).append(box)
+    for page_number, page_boxes in by_page.items():
+        if page_number < 1 or page_number > len(pdf.pages):
+            raise ValueError("invalid_option")
+        page = pdf.pages[page_number - 1]
+        if _has_picture(page) or page.get("/Annots") or int(page.get("/Rotate", 0) or 0) % 360:
+            continue
+        crop = [float(value) for value in page.cropbox]
+        left, bottom, right, top = crop
+        width, height = right - left, top - bottom
+        instructions, shows = _shows(page)
+        if not shows and any(str(operator) in {"Tj", "TJ", "'", '"'} for _, operator in instructions):
+            continue
+        drop = set()
+        rects = []
+        for box in page_boxes:
+            rx = left + float(box.get("x", 0)) * width
+            rh = float(box.get("h", 0)) * height
+            ry = top - (float(box.get("y", 0)) * height) - rh
+            rw = float(box.get("w", 0)) * width
+            rects.append((rx, ry, rw, rh))
+            for show in shows:
+                overlaps = show["x"] < rx + rw and show["x"] + show["w"] > rx and show["y"] < ry + rh and show["y"] + show["size"] > ry
+                if overlaps:
+                    drop.add(show["index"])
+        rewritten = []
+        for index, (operands, operator) in enumerate(instructions):
+            if index not in drop:
+                rewritten.append((operands, operator))
+                continue
+            show = next(item for item in shows if item["index"] == index)
+            rewritten.append(([show["w"], 0], pikepdf.Operator("Td")))
+        for rx, ry, rw, rh in rects:
+            rewritten.append(([], pikepdf.Operator("q")))
+            rewritten.append(([0, 0, 0], pikepdf.Operator("rg")))
+            rewritten.append(([rx, ry, rw, rh], pikepdf.Operator("re")))
+            rewritten.append(([], pikepdf.Operator("f")))
+            rewritten.append(([], pikepdf.Operator("Q")))
+        page.Contents = pdf.make_stream(unparse_content_stream(rewritten))
+        handled.add(page_number)
+    pdf.save(destination)
+    pdf.close()
+    return handled
+
+
 def rewrite_text(source, destination, edits, password=""):
     pdf = pikepdf.open(source, password=password or "")
     overlays = {}

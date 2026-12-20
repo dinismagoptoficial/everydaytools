@@ -397,7 +397,15 @@ def edit_pdf(reader, path, output, options):
         has_forms = bool(reader.get_fields())
     except Exception:
         has_forms = False
-    redacts = any(isinstance(item, dict) and item.get("type") == "redact" for item in annotations)
+    redact_items = [item for item in annotations if isinstance(item, dict) and item.get("type") == "redact"]
+    stream_redacted = set()
+    if redact_items:
+        redacted = output.parent / "redacted.pdf"
+        from .pdf_text import redact_text
+        stream_redacted = redact_text(path, redacted, redact_items, str(options.get("password", "")))
+        path = redacted
+        reader = PdfReader(path)
+    redacts = bool(redact_items)
     keep_forms = has_forms and not redacts and order == list(range(len(reader.pages))) and not any(int(value or 0) for value in rotations.values())
     writer = PdfWriter()
     if keep_forms:
@@ -417,7 +425,7 @@ def edit_pdf(reader, path, output, options):
             page.mediabox.upper_right = page.cropbox.upper_right = (width, height)
         items = [a for a in annotations if a.get("page") == idx + 1]
         flattened = [a for a in items if a.get("type") == "redact"]
-        if flattened:
+        if flattened and (idx + 1) not in stream_redacted:
             # Rebuild edited pages from pixels. Replaced words and pictures are
             # removed from the page data instead of merely being hidden below an overlay.
             im = render_page(path, idx, str(options.get("password", "")), scale=2)
