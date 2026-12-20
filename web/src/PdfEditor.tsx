@@ -58,6 +58,11 @@ type Mark = {
   wrap?: boolean;
   leading?: number;
   align?: string;
+  fromX?: number;
+  fromY?: number;
+  fromW?: number;
+  fromH?: number;
+  moved?: boolean;
 };
 export default function PdfEditor({
   jobId,
@@ -534,7 +539,7 @@ export default function PdfEditor({
    * is covered with the colour around it and the picture is drawn again as an
    * ordinary object. Passing no data simply removes it.
    */
-  function liftPicture(at: number, data: string | null) {
+  function liftPicture(at: number, data: string | null, moved = false) {
     const pic = pictures[at];
     if (!pic) return;
     const action = String(++actionCount.current);
@@ -567,6 +572,11 @@ export default function PdfEditor({
         color,
         data,
         action,
+        moved,
+        fromX: box.x,
+        fromY: box.y,
+        fromW: box.w,
+        fromH: box.h,
       });
     (hiddenPictures.current[page] ??= new Set()).add(pictureKey(pic));
     setUndone([]);
@@ -785,9 +795,19 @@ export default function PdfEditor({
   function savePdf() {
     if (busy) return;
     onSave({
-      annotations: marks.map(
-        ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
-      ),
+      annotations: marks.flatMap((mark) => {
+        const moved = marks.some(
+          (item) => item.action === mark.action && item.moved,
+        );
+        if (moved && mark.type === "replace") return [];
+        const { action, sourceRun, sourceRuns, sourcePicture, moved: isMoved, ...saved } = mark;
+        if (isMoved)
+          return [{
+            ...saved,
+            type: "move",
+          }];
+        return [saved];
+      }),
       pages: order.map((n) => (n < 0 ? `b${-n}` : String(n))).join(","),
       rotations,
       password,
@@ -986,7 +1006,7 @@ export default function PdfEditor({
           <div className="actions">
             <button
               className="primary"
-              onClick={() => liftPicture(picked, crop(pictures[picked]))}
+              onClick={() => liftPicture(picked, crop(pictures[picked]), true)}
             >
               <Move size={15} />
               {t("Mover ou esticar", "Move or stretch")}

@@ -2,6 +2,7 @@ import io
 from pathlib import Path
 
 import pikepdf
+from pikepdf import parse_content_stream
 from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -118,6 +119,34 @@ def test_edit_preview_returns_the_rewritten_page(admin_client):
     assert response.status_code == 200, response.text
     assert response.headers["content-type"] == "image/png"
     assert response.content.startswith(b"\x89PNG")
+
+
+def test_moving_a_picture_relocates_the_drawing(tmp_path):
+    from app.pdf_text import move_drawings
+    source = Path("/workspace/web/e2e/fixtures/editable.pdf")
+    dest = tmp_path / "moved.pdf"
+    move_drawings(source, dest, [{
+        "page": 1,
+        "fromX": 70 / 595,
+        "fromY": (842 - 650) / 842,
+        "fromW": 140 / 595,
+        "fromH": 70 / 842,
+        "x": 120 / 595,
+        "y": (842 - 650) / 842,
+        "w": 140 / 595,
+        "h": 70 / 842,
+    }])
+    # The logo matrix is [140 0 0 70 70 580] on a 595 by 842 page.
+    pdf = pikepdf.open(dest)
+    matrices = [
+        [float(value) for value in operands]
+        for operands, operator in parse_content_stream(pdf.pages[0])
+        if str(operator) == "cm" and len(operands) == 6 and float(operands[0]) == 140
+    ]
+    assert matrices and matrices[0][4] == 120
+    assert "/FormXob.43d351b313b043fbbc949a6014b8b30c" in str(pdf.pages[0].Resources.XObject.keys()) or any(
+        str(name).startswith("/FormXob") for name in pdf.pages[0].Resources.XObject.keys()
+    )
 
 
 def test_type1_rewrite_removes_the_original_words(tmp_path):

@@ -414,6 +414,14 @@ def edit_pdf(reader, path, output, options):
             raise ValueError("invalid_option")
         if not isinstance(background, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", background):
             raise ValueError("invalid_option")
+    moves = [item for item in annotations if isinstance(item, dict) and item.get("type") == "move"]
+    if moves:
+        moved = output.parent / "moved.pdf"
+        from .pdf_text import move_drawings
+        move_drawings(path, moved, moves, str(options.get("password", "")))
+        path = moved
+        reader = PdfReader(path)
+        annotations = [item for item in annotations if not (isinstance(item, dict) and item.get("type") == "move")]
     if replacements:
         rewritten = output.parent / "rewritten.pdf"
         from .pdf_text import rewrite_text
