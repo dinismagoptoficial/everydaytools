@@ -1278,13 +1278,29 @@ function PhoneLink({
   const [qr, setQr] = useState("");
   const [jobIdState, setJobIdState] = useState(jobId || "");
   const [error, setError] = useState("");
+  const createdHere = useRef(false);
+  const received = useRef(false);
+  const activeId = useRef(jobId || "");
+  async function discard(id: string) {
+    try {
+      const job = await api<Job>("/jobs/" + id);
+      if (!job.files.some((file) => file.uploaded)) await api("/jobs/" + id, "DELETE");
+    } catch {
+      /* The job may already be gone. */
+    }
+  }
   async function create() {
     setError("");
     try {
+      if (!jobId && createdHere.current && activeId.current && !received.current) {
+        await discard(activeId.current);
+      }
       const result = jobId
         ? await api<{ id: string; path: string }>("/jobs/" + jobId + "/phone-link", "POST")
         : await api<{ id: string; path: string }>("/jobs/phone", "POST");
       const address = location.origin + result.path + (lang === "pt-PT" ? "?lang=pt-PT" : "");
+      if (!jobId) createdHere.current = true;
+      activeId.current = result.id;
       setJobIdState(result.id);
       setUrl(address);
       const qrcode = await import("qrcode");
@@ -1298,12 +1314,22 @@ function PhoneLink({
     const timer = window.setInterval(() => {
       void api<Job>("/jobs/" + jobIdState)
         .then((job) => {
-          if (job.files.some((file) => file.uploaded)) onReady(job);
+          if (job.files.some((file) => file.uploaded)) {
+            received.current = true;
+            onReady(job);
+          }
         })
         .catch(() => undefined);
     }, 2000);
     return () => window.clearInterval(timer);
   }, [jobIdState, qr, onReady]);
+  useEffect(() => {
+    return () => {
+      if (createdHere.current && activeId.current && !received.current) {
+        void discard(activeId.current);
+      }
+    };
+  }, []);
   return (
     <div className="phone-link">
       <button className="secondary" type="button" onClick={() => void create()}>
