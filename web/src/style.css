@@ -107,9 +107,9 @@ summary:focus-visible {
   outline: 3px solid #bb6f7e;
   outline-offset: 3px;
 }
-input:focus,
-textarea:focus,
-select:focus {
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
   outline: 2px solid #bb6f7e;
   outline-offset: 1px;
 }
@@ -337,13 +337,11 @@ label small {
   font-weight: 620;
 }
 .count {
-  font-size: 10px;
-  min-width: 18px;
-  text-align: center;
+  font-size: 12px;
   margin-left: auto;
-  background: #e9e9ec;
-  padding: 2px 4px;
-  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  padding: 0;
 }
 .sidebar-bottom {
   margin-top: auto;

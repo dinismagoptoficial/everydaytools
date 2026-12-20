@@ -1177,9 +1177,6 @@ export default function PdfEditor({
       <div className="editor-workspace">
         <aside className="page-list">
           <strong>{t("Páginas", "Pages")}</strong>
-          <small className="page-hint">
-            {t("Arrasta para reordenar", "Drag to reorder")}
-          </small>
           {order.map((n, i) => (
             <button
               key={n}

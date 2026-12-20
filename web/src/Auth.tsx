@@ -149,24 +149,6 @@ export default function Auth({
                   ? t("Nova palavra-passe", "New password")
                   : t("Entrar", "Sign in")}
         </h1>
-        {(mode === "setup" || mode === "recover" || mode === "reset") && (
-          <p className="muted">
-            {mode === "setup"
-              ? t(
-                  "Cria a conta de administrador.",
-                  "Create the administrator account.",
-                )
-              : mode === "recover"
-                ? t(
-                    "Recebe uma ligação segura para definires uma nova palavra-passe.",
-                    "Receive a secure link to set a new password.",
-                  )
-                : t(
-                    "Escolhe uma nova palavra-passe para a tua conta.",
-                    "Choose a new password for your account.",
-                  )}
-          </p>
-        )}
         <form onSubmit={submit}>
           {!(mode === "setup" && step > 1) && (
             <>

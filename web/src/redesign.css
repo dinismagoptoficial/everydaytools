@@ -103,6 +103,7 @@ main {
   box-shadow: none;
   padding: 28px 24px;
   text-align: left;
+  align-items: flex-start;
 }
 .dropzone h2 {
   font-size: 18px;
@@ -127,12 +128,17 @@ main {
   margin-top: 28px;
 }
 .tool-group h2 {
-  margin: 0 0 4px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  margin: 0 0 8px;
+  color: #1c1c1e;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-transform: none;
+}
+.dropzone h2,
+.dropzone .actions {
+  text-align: left;
+  justify-content: flex-start;
 }
 .section-heading {
   align-items: end;
