@@ -119,6 +119,7 @@ function Application({
     [tools, setTools] = useState<Tool[]>([]),
     [jobs, setJobs] = useState<Job[]>([]);
   const [search, setSearch] = useState(""),
+    [recentSearch, setRecentSearch] = useState(""),
     [menu, setMenu] = useState(false),
     [mobile, setMobile] = useState(false);
   const [error, setError] = useState(""),
@@ -839,9 +840,25 @@ function Application({
               <div className="page-heading">
                 <h1>{t("Ficheiros recentes", "Recent files")}</h1>
               </div>
+              {jobs.length > 0 && (
+                <div className="search-box">
+                  <Search size={17} />
+                  <input
+                    type="search"
+                    value={recentSearch}
+                    onChange={(e) => setRecentSearch(e.target.value)}
+                    placeholder={t("Procurar ficheiro…", "Find a file…")}
+                    aria-label={t("Procurar ficheiro", "Find a file")}
+                  />
+                </div>
+              )}
               {jobs.length ? (
                 <JobList
-                  jobs={jobs}
+                  jobs={jobs.filter((job) =>
+                    job.files.some((file) =>
+                      file.name.toLowerCase().includes(recentSearch.toLowerCase()),
+                    ),
+                  )}
                   onPreview={(j, i) => setPreview({ job: j, index: i })}
                   onPreviewOriginal={(j, i) =>
                     setPreview({ job: j, index: i, original: true })
