@@ -103,6 +103,7 @@ main {
   box-shadow: none;
   padding: 28px 24px;
   text-align: left;
+  align-items: flex-start;
 }
 .dropzone h2 {
   font-size: 18px;
