@@ -28,6 +28,24 @@ def _edit(data, annotation, tmp_path):
     return dest
 
 
+def test_find_replace_rewrites_every_page(tmp_path):
+    from app.pdf_text import replace_all
+    source = tmp_path / "find.pdf"
+    dest = tmp_path / "found.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Family copy")
+    page.showPage()
+    page.drawString(40, 750, "Family copy")
+    page.save()
+    source.write_bytes(buf.getvalue())
+    replace_all(source, dest, "Family", "Shared")
+    reader = PdfReader(dest)
+    assert "Shared copy" in (reader.pages[0].extract_text() or "")
+    assert "Shared copy" in (reader.pages[1].extract_text() or "")
+    assert "Family" not in (reader.pages[0].extract_text() or "")
+
+
 def test_type1_rewrite_removes_the_original_words(tmp_path):
     data = _save(lambda page: page.drawString(40, 750, "Private text on first page"))
     dest = _edit(data, {

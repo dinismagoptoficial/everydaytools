@@ -370,6 +370,14 @@ def edit_pdf(reader, path, output, options):
     if not isinstance(annotations, list) or len(annotations) > 300:
         raise ValueError("invalid_option")
     face = editor_font()
+    find = str(options.get("find", ""))
+    replacement = str(options.get("replacement", ""))
+    if find:
+        rewritten = output.parent / "found.pdf"
+        from .pdf_text import replace_all
+        replace_all(path, rewritten, find, replacement, str(options.get("password", "")))
+        path = rewritten
+        reader = PdfReader(path)
     replacements = [
         item for item in annotations
         if isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text"))
