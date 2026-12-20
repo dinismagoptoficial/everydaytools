@@ -106,7 +106,7 @@ async def protections(request, call_next):
     })
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, private"
-    if config.COOKIE_SECURE or request.url.scheme == "https":
+    if security.cookie_secure(request):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
@@ -390,7 +390,7 @@ def update_account(body: AccountUpdate, request: Request, response: Response, us
 def logout(request: Request, response: Response, user=Depends(security.session)):
     with connect(True) as db:
         db.execute("DELETE FROM sessions WHERE token=?", (security.digest(request.cookies.get("everyday_session", "")),))
-    response.delete_cookie("everyday_session", path="/")
+    response.delete_cookie("everyday_session", path="/", secure=security.cookie_secure(request), httponly=True, samesite="lax")
     return {"ok": True}
 
 
