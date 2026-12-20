@@ -32,6 +32,8 @@ def isolate(folder: Path, models: Path):
     allowed = [(Path(p), readonly) for p in ("/usr", "/lib", "/lib64", "/app", "/etc/fonts", "/etc/libreoffice", "/var/lib/libreoffice", "/etc/ssl", "/etc/ld.so.cache", "/etc/localtime", "/etc/passwd", "/etc/group", "/proc/cpuinfo", "/proc/meminfo", "/sys/devices/system/cpu")]
     # LibreOffice creates and removes its IPC socket in /tmp even with TMPDIR set.
     allowed += [(Path("/tmp"), (1 << 9) | (1 << 5)), (Path("/var/cache/fontconfig"), readonly), (models, readonly), (folder, mask), (Path("/dev/null"), (1 << 1) | (1 << 2)), (Path("/dev/urandom"), 1 << 2), (Path("/dev/random"), 1 << 2)]
+    # A development virtualenv lives outside /usr; the container interpreter does not.
+    allowed += [(Path(sys.prefix), readonly), (Path(sys.base_prefix), readonly)]
     try:
         for path, access in allowed:
             if not path.exists():

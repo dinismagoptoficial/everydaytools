@@ -25,6 +25,7 @@ import {
   Replace,
   Move,
 } from "lucide-react";
+import { csrfToken } from "./api";
 import { loadPdf, pageImages, type PageImage } from "./pdf";
 import { useText } from "./i18n";
 
@@ -101,6 +102,7 @@ export default function PdfEditor({
   const [pictures, setPictures] = useState<PageImage[]>([]);
   const [picked, setPicked] = useState(-1);
   const [zoom, setZoom] = useState(1);
+  const [live, setLive] = useState("");
   const [pageScale, setPageScale] = useState(1);
   const grab = useRef<{
     index: number;
@@ -260,6 +262,43 @@ export default function PdfEditor({
       task?.cancel();
     };
   }, [doc, page, dimensions.w, dimensions.h]);
+  useEffect(() => {
+    const replacements = marks.filter(
+      (mark) => mark.page === page && mark.type === "replace" && mark.original,
+    );
+    if (!replacements.length || page < 1) {
+      setLive("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/jobs/${jobId}/edit-preview`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "EverydayTools",
+          "X-CSRF-Token": csrfToken(),
+        },
+        body: JSON.stringify({
+          page,
+          password,
+          annotations: marks.map(
+            ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
+          ),
+        }),
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("preview");
+          const blob = await response.blob();
+          setLive((previous) => {
+            if (previous) URL.revokeObjectURL(previous);
+            return URL.createObjectURL(blob);
+          });
+        })
+        .catch(() => setLive(""));
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [marks, page, jobId, password]);
   useEffect(() => {
     const node = area.current;
     if (!node) return;
@@ -1147,6 +1186,9 @@ export default function PdfEditor({
             onPointerCancel={() => setCurrent(undefined)}
           >
             <canvas ref={canvas} />
+            {live && (
+              <img className="live-preview" src={live} alt="" />
+            )}
             {mode === "edit" && !rendering && pictures.length > 0 && (
               <div className="picture-layer">
                 {pictures.map((pic, index) => (
@@ -1208,6 +1250,8 @@ export default function PdfEditor({
                   y = m.y * dimensions.h,
                   w = m.w * dimensions.w,
                   h = m.h * dimensions.h;
+                if (m.type === "replace" && live)
+                  return null;
                 if (m.type === "replace")
                   return (
                     <g key={i}>
