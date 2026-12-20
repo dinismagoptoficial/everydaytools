@@ -85,6 +85,22 @@ def test_find_replace_rewrites_every_page(tmp_path):
     assert "Family" not in (reader.pages[0].extract_text() or "")
 
 
+def test_editor_can_insert_a_blank_page(tmp_path, pdf_bytes):
+    from app.processors import pdf_jobs
+    source = tmp_path / "in.pdf"
+    source.write_bytes(pdf_bytes)
+    output = tmp_path / "out"
+    output.mkdir()
+    pdf_jobs([source], output, "pdf_edit", {"pages": "1,b1,2", "annotations": [
+        {"page": -1, "type": "text", "x": 0.1, "y": 0.2, "w": 0.4, "h": 0.05, "text": "Blank page note", "size": 14, "color": "#000000"},
+    ]})
+    edited = PdfReader(output / "edited.pdf")
+    assert len(edited.pages) == 3
+    assert "Private text" in (edited.pages[0].extract_text() or "")
+    assert "Blank page note" in (edited.pages[1].extract_text() or "")
+    assert "Second page" in (edited.pages[2].extract_text() or "")
+
+
 def test_type1_rewrite_removes_the_original_words(tmp_path):
     data = _save(lambda page: page.drawString(40, 750, "Private text on first page"))
     dest = _edit(data, {

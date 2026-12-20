@@ -71,7 +71,9 @@ export default function PdfEditor({
   const canvas = useRef<HTMLCanvasElement>(null),
     area = useRef<HTMLDivElement>(null),
     overlay = useRef<SVGSVGElement>(null),
-    fileInput = useRef<HTMLInputElement>(null);
+    fileInput = useRef<HTMLInputElement>(null),
+    findInput = useRef<HTMLInputElement>(null);
+  const blankCount = useRef(1);
   const [doc, setDoc] = useState<PDFDocumentProxy>(),
     [page, setPage] = useState(1),
     [order, setOrder] = useState<number[]>([]);
@@ -168,6 +170,21 @@ export default function PdfEditor({
     setPictures([]);
     setPicked(-1);
     setSelected(-1);
+    if (page < 1) {
+      const target = canvas.current;
+      if (target) {
+        target.width = Math.max(1, Math.round(dimensions.w));
+        target.height = Math.max(1, Math.round(dimensions.h));
+        const context = target.getContext("2d");
+        if (context) {
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, target.width, target.height);
+        }
+      }
+      setRuns([]);
+      setRendering(false);
+      return;
+    }
     doc
       .getPage(page)
       .then(async (p) => {
@@ -242,7 +259,7 @@ export default function PdfEditor({
       disposed = true;
       task?.cancel();
     };
-  }, [doc, page]);
+  }, [doc, page, dimensions.w, dimensions.h]);
   useEffect(() => {
     const node = area.current;
     if (!node) return;
@@ -704,6 +721,101 @@ export default function PdfEditor({
     setUndone((stack) => stack.slice(0, -1));
     setSelected(-1);
   }
+  function savePdf() {
+    if (busy) return;
+    onSave({
+      annotations: marks.map(
+        ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
+      ),
+      pages: order.map((n) => (n < 0 ? `b${-n}` : String(n))).join(","),
+      rotations,
+      password,
+      find,
+      replacement,
+    });
+  }
+  function insertBlank() {
+    const id = -blankCount.current;
+    blankCount.current += 1;
+    setOrder((current) => {
+      const next = [...current];
+      next.splice(next.indexOf(page) + 1, 0, id);
+      return next;
+    });
+    setPage(id);
+  }
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable),
+      );
+      const mod = event.ctrlKey || event.metaKey;
+      if (event.key === "Escape") {
+        setEditing(undefined);
+        setSelected(-1);
+        setCurrent(undefined);
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        savePdf();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        findInput.current?.focus();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redoLast();
+        else undoLast();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redoLast();
+        return;
+      }
+      if (typing) return;
+      if ((event.key === "Delete" || event.key === "Backspace") && selected >= 0) {
+        event.preventDefault();
+        setMarks((list) => list.filter((_, at) => at !== selected));
+        setSelected(-1);
+        return;
+      }
+      const direction: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const delta = direction[event.key];
+      if (!delta || selected < 0) return;
+      event.preventDefault();
+      const amount = event.shiftKey ? 10 : 1;
+      const dx = (delta[0] * amount) / Math.max(1, dimensions.w * pageScale);
+      const dy = (delta[1] * amount) / Math.max(1, dimensions.h * pageScale);
+      setMarks((list) =>
+        list.map((item, at) =>
+          at === selected
+            ? {
+                ...item,
+                x: Math.min(Math.max(item.x + dx, 0), Math.max(0, 1 - item.w)),
+                y: Math.min(Math.max(item.y + dy, 0), Math.max(0, 1 - item.h)),
+              }
+            : item,
+        ),
+      );
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   function movePage(direction: number) {
     const idx = order.indexOf(page),
       target = idx + direction;
@@ -991,7 +1103,7 @@ export default function PdfEditor({
               onDrop={(event) => event.preventDefault()}
               onClick={() => setPage(n)}
             >
-              <FilePage doc={doc} n={n} />
+              {n > 0 ? <FilePage doc={doc} n={n} /> : <span className="blank-thumb" />}
               <small>
                 {i + 1}
                 {rotations[String(n)] ? ` · ${rotations[String(n)]}°` : ""}
@@ -1417,6 +1529,9 @@ export default function PdfEditor({
         >
           <Trash2 size={17} />
         </button>
+        <button className="secondary compact" onClick={insertBlank}>
+          {t("Inserir página", "Insert page")}
+        </button>
       </div>
       {marks.some((m) => m.type === "redact") && (
         <p className="notice">
@@ -1434,7 +1549,7 @@ export default function PdfEditor({
       <div className="editor-save">
         <label>
           {t("Procurar", "Find")}
-          <input value={find} maxLength={200} onChange={(e) => setFind(e.target.value)} />
+          <input ref={findInput} value={find} maxLength={200} onChange={(e) => setFind(e.target.value)} />
         </label>
         <label>
           {t("Substituir", "Replace")}
@@ -1443,18 +1558,7 @@ export default function PdfEditor({
         <button
           className="primary"
           disabled={busy}
-          onClick={() =>
-            onSave({
-              annotations: marks.map(
-                ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
-              ),
-              pages: order.join(","),
-              rotations,
-              password,
-              find,
-              replacement,
-            })
-          }
+          onClick={savePdf}
         >
           <Save size={17} />
           {t("Guardar PDF", "Save PDF")}

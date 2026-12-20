@@ -1817,6 +1817,13 @@ table .link {
   border-radius: 4px;
   margin-bottom: 7px;
 }
+.blank-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  background: #fff;
+  border: 1px solid #e4e4e8;
+}
 .page-list > button.selected {
   background: #f0e1e6;
 }
