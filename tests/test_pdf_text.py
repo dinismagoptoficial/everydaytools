@@ -28,6 +28,45 @@ def _edit(data, annotation, tmp_path):
     return dest
 
 
+def test_text_redaction_removes_glyphs_without_an_image(tmp_path):
+    from app.pdf_text import redact_text
+    source = tmp_path / "secret.pdf"
+    dest = tmp_path / "redacted.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Private text on first page")
+    page.drawString(40, 700, "Keep this line")
+    page.save()
+    source.write_bytes(buf.getvalue())
+    handled = redact_text(source, dest, [{"page": 1, "x": 0, "y": 0, "w": 1, "h": 0.12}])
+    assert handled == {1}
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "Private text" not in text
+    assert "Keep this line" in text
+    assert len(PdfReader(dest).pages[0].images) == 0
+
+
+def test_picture_page_redaction_still_becomes_an_image(admin_client):
+    from PIL import Image
+    image = io.BytesIO()
+    Image.new("RGB", (120, 80), "white").save(image, "PNG")
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    scan = Path("/tmp/redact-scan.png")
+    scan.write_bytes(image.getvalue())
+    page.drawImage(str(scan), 40, 700, 120, 80)
+    page.drawString(40, 640, "Secret under the picture")
+    page.save()
+    jid = upload(admin_client, buf.getvalue(), "scan.pdf")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_edit", "options": {"annotations": [
+        {"page": 1, "type": "redact", "x": 0, "y": 0, "w": 1, "h": 0.4},
+    ]}})
+    folder = finish(jid)
+    edited = PdfReader(next((folder / "output").glob("*.pdf")))
+    assert "Secret under the picture" not in (edited.pages[0].extract_text() or "")
+    assert len(edited.pages[0].images) == 1
+
+
 def test_type1_rewrite_removes_the_original_words(tmp_path):
     data = _save(lambda page: page.drawString(40, 750, "Private text on first page"))
     dest = _edit(data, {

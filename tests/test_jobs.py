@@ -115,7 +115,7 @@ def test_pdf_redaction_removes_underlying_text(admin_client, pdf_bytes):
     assert len(pdf.pages) == 2
     assert 'Private text' not in (pdf.pages[0].extract_text() or '')
     assert 'Second page' in pdf.pages[1].extract_text()
-    assert len(pdf.pages[0].images) == 1
+    assert len(pdf.pages[0].images) == 0
 
 
 def test_pdf_protection(admin_client, pdf_bytes):

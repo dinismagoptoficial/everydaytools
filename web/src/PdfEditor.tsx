@@ -1419,8 +1419,8 @@ export default function PdfEditor({
       {marks.some((m) => m.type === "redact") && (
         <p className="notice">
           {t(
-            "As páginas com ocultações serão convertidas em imagem no PDF final. Nessas páginas, o texto deixa de ser selecionável e o conteúdo ocultado é removido. Revê o resultado antes de o partilhares.",
-            "Redacted pages are converted to images in the saved PDF. Text on those pages will no longer be selectable, and redacted content is removed. Review the result before sharing.",
+            "O texto ocultado é removido do PDF. Se a página tiver imagens, essa página é convertida em imagem. Revê o resultado antes de o partilhares.",
+            "Redacted text is removed from the PDF. If the page contains pictures, that page is converted to an image. Review the result before sharing.",
           )}
         </p>
       )}
