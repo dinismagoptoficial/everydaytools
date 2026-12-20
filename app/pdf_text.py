@@ -388,6 +388,67 @@ def replace_all(source, destination, find, replacement, password=""):
     pdf.close()
 
 
+def _drawing_box(ctm, page_height):
+    corners = [_point(ctm, x, y) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    xs = [point[0] for point in corners]
+    ys = [point[1] for point in corners]
+    left, right = min(xs), max(xs)
+    bottom, top = min(ys), max(ys)
+    return left, page_height - top, right - left, top - bottom
+
+
+def move_drawings(source, destination, moves, password=""):
+    pdf = pikepdf.open(source, password=password or "")
+    by_page = {}
+    for move in moves:
+        by_page.setdefault(int(move.get("page", 1)), []).append(move)
+    for page_number, page_moves in by_page.items():
+        if page_number < 1 or page_number > len(pdf.pages):
+            raise ValueError("invalid_option")
+        page = pdf.pages[page_number - 1]
+        height = float(page.cropbox[3] - page.cropbox[1])
+        width = float(page.cropbox[2] - page.cropbox[0])
+        instructions = list(parse_content_stream(page))
+        ctm = (1, 0, 0, 1, 0, 0)
+        stack = []
+        last_cm = None
+        for index, (operands, operator) in enumerate(instructions):
+            op = str(operator)
+            if op == "q":
+                stack.append(ctm)
+            elif op == "Q" and stack:
+                ctm = stack.pop()
+            elif op == "cm" and len(operands) == 6:
+                ctm = _mul(ctm, tuple(float(value) for value in operands))
+                last_cm = index
+            elif op == "Do" and last_cm is not None:
+                left, top, box_w, box_h = _drawing_box(ctm, height)
+                for move in page_moves:
+                    source_box = (
+                        float(move.get("fromX", 0)) * width,
+                        float(move.get("fromY", 0)) * height,
+                        float(move.get("fromW", 0)) * width,
+                        float(move.get("fromH", 0)) * height,
+                    )
+                    if abs(left - source_box[0]) > 3 or abs(top - source_box[1]) > 3:
+                        continue
+                    dx = (float(move.get("x", 0)) - float(move.get("fromX", 0))) * width
+                    dy = (float(move.get("fromY", 0)) - float(move.get("y", 0))) * height
+                    operands_cm, cm_op = instructions[last_cm]
+                    values = [float(value) for value in operands_cm]
+                    values[4] += dx
+                    values[5] += dy
+                    instructions[last_cm] = (values, cm_op)
+                    move["done"] = True
+                    break
+        if any(not move.get("done") for move in page_moves):
+            pdf.close()
+            raise ValueError("conversion_failed")
+        page.Contents = pdf.make_stream(unparse_content_stream(instructions))
+    pdf.save(destination)
+    pdf.close()
+
+
 def rewrite_text(source, destination, edits, password=""):
     pdf = pikepdf.open(source, password=password or "")
     overlays = {}
