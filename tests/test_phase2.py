@@ -46,6 +46,7 @@ def test_redact_removes_confirmed_text(admin_client):
     buf = io.BytesIO()
     pdf = canvas.Canvas(buf)
     pdf.drawString(40, 700, "Email ana@example.pt")
+    pdf.drawString(40, 660, "Keep this sentence")
     pdf.save()
     jid = upload(admin_client, buf.getvalue(), "dados.pdf")
     admin_client.post(
@@ -53,8 +54,33 @@ def test_redact_removes_confirmed_text(admin_client):
         json={"operation": "pdf_redact_pii", "options": {"matches": [{"value": "ana@example.pt"}]}},
     )
     folder = finish(jid)
-    extracted = PdfReader(next((folder / "output").glob("*.pdf"))).pages[0].extract_text() or ""
+    result = PdfReader(next((folder / "output").glob("*.pdf")))
+    extracted = result.pages[0].extract_text() or ""
     assert "ana@example.pt" not in extracted
+    assert "Keep this sentence" in extracted
+    assert len(result.pages[0].images) == 0
+
+
+def test_pii_redaction_on_a_picture_page_still_becomes_an_image(admin_client):
+    from pathlib import Path
+    image = io.BytesIO()
+    Image.new("RGB", (80, 40), "white").save(image, "PNG")
+    scan = Path("/tmp/pii-scan.png")
+    scan.write_bytes(image.getvalue())
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf)
+    pdf.drawImage(str(scan), 40, 740, 80, 40)
+    pdf.drawString(40, 700, "Email ana@example.pt")
+    pdf.save()
+    jid = upload(admin_client, buf.getvalue(), "scan.pdf")
+    admin_client.post(
+        f"/api/jobs/{jid}/run",
+        json={"operation": "pdf_redact_pii", "options": {"matches": [{"value": "ana@example.pt"}]}},
+    )
+    folder = finish(jid)
+    result = PdfReader(next((folder / "output").glob("*.pdf")))
+    assert "ana@example.pt" not in (result.pages[0].extract_text() or "")
+    assert len(result.pages[0].images) == 1
 
 
 def test_phone_link_accepts_one_job_only(admin_client):
