@@ -161,11 +161,8 @@ def _fonts(resources):
     return found
 
 
-def _shows(page):
-    resources = page.get("/Resources", {})
+def _shows_in(instructions, resources, ctm, owner, shows, depth=0):
     fonts = _fonts(resources)
-    instructions = list(parse_content_stream(page))
-    ctm = (1, 0, 0, 1, 0, 0)
     stack = []
     tm = (1, 0, 0, 1, 0, 0)
     tlm = tm
@@ -173,7 +170,6 @@ def _shows(page):
     size = 12
     leading = 0
     fill = (0, 0, 0)
-    shows = []
     for index, (operands, operator) in enumerate(instructions):
         op = str(operator)
         if op == "q":
@@ -182,6 +178,12 @@ def _shows(page):
             ctm = stack.pop()
         elif op == "cm" and len(operands) == 6:
             ctm = _mul(ctm, tuple(float(v) for v in operands))
+        elif op == "Do" and operands and depth < 4 and resources is not None and "/XObject" in resources:
+            target = resources["/XObject"].get(operands[0])
+            if target is not None and str(target.get("/Subtype", "")) == "/Form":
+                matrix = tuple(float(v) for v in target.get("/Matrix", [1, 0, 0, 1, 0, 0]))
+                form_resources = target.get("/Resources", resources)
+                _shows_in(list(parse_content_stream(target)), form_resources, _mul(ctm, matrix), target, shows, depth + 1)
         elif op == "BT":
             tm = tlm = (1, 0, 0, 1, 0, 0)
         elif op == "Tf" and len(operands) >= 2:
@@ -228,8 +230,35 @@ def _shows(page):
                 "size": size,
                 "font": font,
                 "color": fill,
+                "owner": owner,
+                "instructions": instructions,
             })
             tm = _mul(tm, (1, 0, 0, 1, width, 0))
+
+
+def _widget_shows(page, shows):
+    for annot in page.get("/Annots", []) or []:
+        if str(annot.get("/Subtype", "")) != "/Widget" or "/AP" not in annot or "/N" not in annot["/AP"]:
+            continue
+        appearance = annot["/AP"]["/N"]
+        if not isinstance(appearance, pikepdf.Stream):
+            continue
+        rect = [float(v) for v in annot.get("/Rect", [0, 0, 0, 0])]
+        left, bottom = min(rect[0], rect[2]), min(rect[1], rect[3])
+        matrix = tuple(float(v) for v in appearance.get("/Matrix", [1, 0, 0, 1, 0, 0]))
+        ctm = _mul((1, 0, 0, 1, left, bottom), matrix)
+        before = len(shows)
+        resources = appearance.get("/Resources", page.get("/Resources", {}))
+        _shows_in(list(parse_content_stream(appearance)), resources, ctm, appearance, shows)
+        for show in shows[before:]:
+            show["field"] = annot
+
+
+def _shows(page):
+    instructions = list(parse_content_stream(page))
+    shows = []
+    _shows_in(instructions, page.get("/Resources", {}), (1, 0, 0, 1, 0, 0), page, shows)
+    _widget_shows(page, shows)
     return instructions, shows
 
 
@@ -467,6 +496,9 @@ def rewrite_text(source, destination, edits, password=""):
             matched = [show for show in shows if re.sub(r"\s+", "", show["text"]) and re.sub(r"\s+", "", show["text"]) in re.sub(r"\s+", "", original)]
         if not matched:
             continue
+        owner = matched[0].get("owner", page)
+        matched = [show for show in matched if show.get("owner", page).objgen == owner.objgen]
+        instructions = matched[0].get("instructions", instructions)
         font = matched[0]["font"]
         size = float(edit.get("size") or matched[0]["size"])
         color = matched[0]["color"]
@@ -487,7 +519,16 @@ def rewrite_text(source, destination, edits, password=""):
             else:
                 # Keep later relative moves in place after the glyphs are gone.
                 rewritten.append(([show["w"], 0], pikepdf.Operator("Td")))
-        page.Contents = pdf.make_stream(unparse_content_stream(rewritten))
+        stream = pdf.make_stream(unparse_content_stream(rewritten))
+        if owner.objgen == page.objgen:
+            page.Contents = stream
+        else:
+            owner.write(unparse_content_stream(rewritten))
+            field = matched[0].get("field")
+            if field is not None:
+                field["/V"] = pikepdf.String(new_text)
+                if "/Parent" in field:
+                    field["/Parent"]["/V"] = pikepdf.String(new_text)
         if not same_line and new_text:
             overlays.setdefault(page_number, []).append({
                 "text": new_text,

@@ -234,6 +234,24 @@ export default function PdfEditor({
               size,
             });
           }
+          const annotations = await p.getAnnotations();
+          if (disposed) return;
+          for (const item of annotations) {
+            if (item.subtype !== "Widget" || item.fieldType !== "Tx" || !item.fieldValue) continue;
+            const rect = item.rect as number[];
+            const left = Math.min(rect[0], rect[2]);
+            const right = Math.max(rect[0], rect[2]);
+            const top = Math.max(rect[1], rect[3]);
+            const height = Math.abs(rect[3] - rect[1]);
+            found.push({
+              text: String(item.fieldValue),
+              x: left + 2,
+              y: original.height - top + 2,
+              w: Math.max(8, right - left - 4),
+              h: Math.max(10, height - 2),
+              size: Math.min(14, Math.max(8, height - 6)),
+            });
+          }
           setRuns(
             found.filter((run) => !hiddenRuns.current[page]?.has(runKey(run))),
           );

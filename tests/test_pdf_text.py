@@ -149,6 +149,53 @@ def test_moving_a_picture_relocates_the_drawing(tmp_path):
     )
 
 
+def test_form_field_and_form_xobject_text_can_be_rewritten(tmp_path):
+    field_pdf = tmp_path / "field.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 740, "Page label")
+    page.acroForm.textfield(name="name", x=40, y=700, width=200, height=20, value="Everyday")
+    page.save()
+    field_pdf.write_bytes(buf.getvalue())
+    field_out = tmp_path / "field-out.pdf"
+    rewrite_text(field_pdf, field_out, [{
+        "page": 1, "x": 0.05, "y": 0.12, "w": 0.4, "h": 0.05,
+        "text": "Familia", "size": 12, "color": "#000000", "original": "Everyday",
+    }])
+    fields = PdfReader(field_out).get_fields()
+    assert fields["name"]["/V"] == "Familia"
+    saved = pikepdf.open(field_out)
+    appearance = saved.pages[0].Annots[0].AP.N.read_bytes()
+    assert b"Familia" in appearance
+    assert b"Everyday" not in appearance
+
+    form_pdf = tmp_path / "form.pdf"
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(pikepdf.Dictionary(
+        Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica,
+    ))
+    form = pdf.make_stream(
+        b"BT /F1 12 Tf 0 0 Td (Inside form) Tj ET",
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Form,
+            BBox=[0, 0, 200, 20], Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)),
+        ),
+    )
+    page = pdf.add_blank_page(page_size=(300, 300))
+    page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))
+    page.Contents = pdf.make_stream(b"q 1 0 0 1 40 200 cm /Fm0 Do Q")
+    pdf.save(form_pdf)
+    form_out = tmp_path / "form-out.pdf"
+    rewrite_text(form_pdf, form_out, [{
+        "page": 1, "x": 0.1, "y": 0.25, "w": 0.5, "h": 0.08,
+        "text": "Edited form", "size": 12, "color": "#000000", "original": "Inside form",
+    }])
+    saved_form = pikepdf.open(form_out)
+    rewritten = saved_form.pages[0].Resources.XObject.Fm0.read_bytes()
+    assert b"Edited form" in rewritten
+    assert b"Inside form" not in rewritten
+
+
 def test_type1_rewrite_removes_the_original_words(tmp_path):
     data = _save(lambda page: page.drawString(40, 750, "Private text on first page"))
     dest = _edit(data, {
