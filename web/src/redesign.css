@@ -165,8 +165,9 @@ main {
 .tool-card {
   width: 100%;
   display: flex;
+  flex-direction: row;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   min-height: 52px;
   padding: 12px 0;
   border: 0;
@@ -174,6 +175,10 @@ main {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+  text-align: left;
+}
+.tool-copy {
+  width: 100%;
   text-align: left;
 }
 .tool-card:hover:not(:disabled) {
