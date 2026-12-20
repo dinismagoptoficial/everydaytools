@@ -239,9 +239,11 @@ def redact_pdf_pii(paths, output, options):
     reader = pdf_reader(paths[0], options)
     writer = PdfWriter()
     password = str(options.get("password", "")) or None
+    planned = []
+    page_boxes = {}
     with pdfium.PdfDocument(str(paths[0]), password=password) as doc:
-        for index, page in enumerate(reader.pages):
-            pdf_page = doc[index]
+        for page_index, page in enumerate(reader.pages):
+            pdf_page = doc[page_index]
             textpage = pdf_page.get_textpage()
             boxes = []
             for value in values:
@@ -250,14 +252,40 @@ def redact_pdf_pii(paths, output, options):
                     hit = searcher.get_next()
                     if not hit:
                         break
-                    index, count = hit
-                    textpage.count_rects(index, count)
-                    for rect_index in range(textpage.count_rects(index, count)):
+                    start, count = hit
+                    textpage.count_rects(start, count)
+                    for rect_index in range(textpage.count_rects(start, count)):
                         boxes.append(textpage.get_rect(rect_index))
-            if not boxes:
+            page_boxes[page_index] = boxes
+            if boxes:
+                width, height = pdf_page.get_size()
+                for box in boxes:
+                    if not box:
+                        continue
+                    left, bottom, right, top = box
+                    planned.append({
+                        "page": page_index + 1,
+                        "x": max(0, left / width),
+                        "y": max(0, (height - top) / height),
+                        "w": max(0.001, (right - left) / width),
+                        "h": max(0.001, (top - bottom) / height),
+                    })
+            pdf_page.close()
+    source = paths[0]
+    handled = set()
+    if planned:
+        from .pdf_text import redact_text
+        rewritten = output.parent / "stream-redacted.pdf"
+        handled = redact_text(source, rewritten, planned, password or "")
+        source = rewritten
+        reader = pdf_reader(source, {})
+    with pdfium.PdfDocument(str(source), password=None if source != paths[0] else password) as doc:
+        for page_index, page in enumerate(reader.pages):
+            boxes = page_boxes.get(page_index) or []
+            if not boxes or (page_index + 1) in handled:
                 writer.add_page(page)
-                pdf_page.close()
                 continue
+            pdf_page = doc[page_index]
             width, height = page.mediabox.width, page.mediabox.height
             bitmap = pdf_page.render(scale=2)
             image = bitmap.to_pil().convert("RGB")
