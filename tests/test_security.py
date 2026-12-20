@@ -278,6 +278,17 @@ def test_recovery_needs_a_configured_sender(client):
     assert client.get("/api/status").json()["smtp"] is False
 
 
+def test_preview_rejects_an_image_bomb(admin_client, monkeypatch):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buf, "TIFF")
+    jid = upload(admin_client, buf.getvalue(), "scan.tiff")
+    assert admin_client.get(f"/api/jobs/{jid}/preview/original/0").status_code == 200
+    monkeypatch.setattr("app.main.PREVIEW_PIXELS", 100)
+    assert admin_client.get(f"/api/jobs/{jid}/preview/original/0").status_code == 400
+
+
 def test_previews_may_play_local_media(admin_client):
     """Audio and video previews read from blob URLs, which need media-src."""
     policy = admin_client.get("/api/jobs").headers["content-security-policy"]

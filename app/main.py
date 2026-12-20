@@ -23,6 +23,8 @@ from .catalog import ALLOWED, OPERATIONS, available, catalog
 from .db import connect, initialize, settings
 from .downloads import DownloadResponse
 
+PREVIEW_PIXELS = 40_000_000
+
 logger = logging.getLogger("everyday_tools.api")
 
 
@@ -683,6 +685,8 @@ def preview_asset(job_id: str, kind: Literal["original", "output"], index: int, 
     import pillow_heif
     pillow_heif.register_heif_opener()
     with Image.open(source) as image:
+        if image.width * image.height > PREVIEW_PIXELS:
+            raise HTTPException(400, "invalid_file")
         frame = ImageOps.exif_transpose(image)
         frame.thumbnail((1600, 1600))
         buffer = BytesIO()
