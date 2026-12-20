@@ -101,6 +101,25 @@ def test_editor_can_insert_a_blank_page(tmp_path, pdf_bytes):
     assert "Second page" in (edited.pages[2].extract_text() or "")
 
 
+def test_edit_preview_returns_the_rewritten_page(admin_client):
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Original heading")
+    page.save()
+    jid = upload(admin_client, buf.getvalue(), "preview.pdf")
+    response = admin_client.post(f"/api/jobs/{jid}/edit-preview", json={
+        "page": 1,
+        "annotations": [{
+            "page": 1, "type": "replace", "x": 0.04, "y": 0.03, "w": 0.5, "h": 0.04,
+            "text": "Edited heading", "size": 12, "color": "#000000",
+            "original": "Original heading",
+        }],
+    })
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "image/png"
+    assert response.content.startswith(b"\x89PNG")
+
+
 def test_type1_rewrite_removes_the_original_words(tmp_path):
     data = _save(lambda page: page.drawString(40, 750, "Private text on first page"))
     dest = _edit(data, {

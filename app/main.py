@@ -680,6 +680,50 @@ def preview_asset(job_id: str, kind: Literal["original", "output"], index: int, 
     return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store, private"})
 
 
+class EditPreview(BaseModel):
+    page: int = Field(ge=1, le=500)
+    password: str = Field(default="", max_length=128)
+    annotations: list = Field(default_factory=list)
+
+
+@app.post("/api/jobs/{job_id}/edit-preview")
+def edit_preview(job_id: str, body: EditPreview, user=Depends(security.session)):
+    security.rate_limit("preview:" + user["id"], 40, 60)
+    if len(body.annotations) > 80 or len(json.dumps(body.annotations)) > 200000:
+        raise HTTPException(413, "too_large")
+    with connect() as db:
+        row = storage.owned_job(db, job_id, user["id"])
+    files = json.loads(row["files"])
+    if not files or files[0].get("ext") != "pdf" or not files[0].get("uploaded"):
+        raise HTTPException(400, "unsupported_format")
+    source = storage.job_dir(job_id) / "input" / "0.pdf"
+    folder = config.TEMP / ("preview-" + secrets.token_hex(8))
+    folder.mkdir(parents=True)
+    try:
+        shutil.copyfile(source, folder / "input.pdf")
+        (folder / "options.json").write_text(json.dumps({
+            "page": body.page,
+            "password": body.password,
+            "annotations": body.annotations,
+        }), encoding="utf-8")
+        import subprocess
+        import sys
+        result = subprocess.run(
+            [sys.executable, "-m", "app.edit_preview", str(folder)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=30,
+            check=False,
+        )
+        preview = folder / "page.png"
+        if result.returncode != 0 or not preview.is_file():
+            raise HTTPException(422, "conversion_failed")
+        data = preview.read_bytes()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store, private"})
+
+
 @app.get("/api/jobs/{job_id}/original/{index}")
 def original(job_id: str, index: int, user=Depends(security.session)):
     security.rate_limit("download:" + user["id"], 120, 60)
