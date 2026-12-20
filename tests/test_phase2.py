@@ -89,3 +89,19 @@ def test_api_token_is_hashed_and_revocable(admin_client):
     from app.main import app
     with TestClient(app, headers={"X-Requested-With": "EverydayTools", "Authorization": "Bearer " + created["token"]}) as client:
         assert client.get("/api/me").status_code == 401
+
+
+def test_api_token_cannot_administer_or_change_the_account(admin_client):
+    created = admin_client.post("/api/tokens", json={"name": "automation"}).json()
+    from fastapi.testclient import TestClient
+    from app.main import app
+    headers = {"X-Requested-With": "EverydayTools", "Authorization": "Bearer " + created["token"]}
+    with TestClient(app, headers=headers) as client:
+        assert client.get("/api/me").status_code == 200
+        assert client.get("/api/jobs").status_code == 200
+        assert client.get("/api/admin").status_code == 403
+        assert client.post("/api/tokens", json={"name": "nested"}).status_code == 403
+        assert client.post("/api/password", json={"current": "good-test-password", "password": "another-good-password"}).status_code == 403
+        assert client.put("/api/me", json={"name": "Nope", "email": "admin@example.test", "language": "en"}).status_code == 403
+        job = client.post("/api/jobs", json={"files": [{"name": "note.txt", "size": 4}]})
+        assert job.status_code == 201

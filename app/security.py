@@ -104,12 +104,18 @@ def json_scopes(value):
 
 def require_scope(user, scope):
     scopes = user.get("token_scopes")
-    if scopes is not None and scope not in scopes and "jobs" not in scopes:
+    if scopes is not None and scope not in scopes:
         raise HTTPException(403, "forbidden")
 
 
+def interactive(user):
+    if user.get("token_scopes") is not None:
+        raise HTTPException(403, "forbidden")
+    return user
+
+
 def admin(request: Request):
-    user = session(request)
+    user = interactive(session(request))
     if user["role"] != "ADMIN":
         raise HTTPException(403, "forbidden")
     if request.method not in ("GET", "HEAD"):
