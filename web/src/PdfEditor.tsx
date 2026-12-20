@@ -83,6 +83,8 @@ export default function PdfEditor({
     [text, setText] = useState(""),
     [size, setSize] = useState(16),
     [color, setColor] = useState("#982b3b");
+  const [find, setFind] = useState(""),
+    [replacement, setReplacement] = useState("");
   const [password, setPassword] = useState(""),
     [attempt, setAttempt] = useState(0),
     [error, setError] = useState(""),
@@ -1430,6 +1432,14 @@ export default function PdfEditor({
         </p>
       )}
       <div className="editor-save">
+        <label>
+          {t("Procurar", "Find")}
+          <input value={find} maxLength={200} onChange={(e) => setFind(e.target.value)} />
+        </label>
+        <label>
+          {t("Substituir", "Replace")}
+          <input value={replacement} maxLength={1000} onChange={(e) => setReplacement(e.target.value)} />
+        </label>
         <button
           className="primary"
           disabled={busy}
@@ -1441,6 +1451,8 @@ export default function PdfEditor({
               pages: order.join(","),
               rotations,
               password,
+              find,
+              replacement,
             })
           }
         >
