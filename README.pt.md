@@ -21,3 +21,5 @@ sudo everyday-tools update
 ## Licença
 
 MIT. Criado por [Dinis Mago](https://github.com/dinismagoptoficial).
+
+O contentor inclui o programa `dwg2dxf` do LibreDWG, em GPL-3.0, como processo separado. Ver `THIRD_PARTY_NOTICES.md`.

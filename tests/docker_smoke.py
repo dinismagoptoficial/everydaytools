@@ -154,4 +154,10 @@ result = run('form.pdf', buf.getvalue(), 'pdf_forms', {'fields': {'name': 'Every
 filled = PdfReader(io.BytesIO(result[0][1]))
 assert filled.get_fields()['name']['/V'] == 'Everyday'
 assert b'Everyday' in filled.pages[0]['/Annots'][0].get_object()['/AP']['/N'].get_data()
+dxf = b"0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n40\n21\n10\n0\nENDSEC\n0\nEOF\n"
+cad = run('part.dxf', dxf, 'cad_pdf')[0][1]
+assert cad.startswith(b'%PDF')
+dwg = open('/workspace/tests/fixtures/part.dwg', 'rb').read()
+cad = run('part.dwg', dwg, 'cad_pdf')[0][1]
+assert cad.startswith(b'%PDF')
 print('All Docker converter smoke tests passed.', flush=True)

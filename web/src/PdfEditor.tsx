@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import {
-  ChevronLeft,
-  ChevronRight,
   Type,
   PenLine,
   Highlighter,
@@ -11,12 +9,11 @@ import {
   ImagePlus,
   Undo2,
   Redo2,
-  RotateCw,
-  ArrowUp,
-  ArrowDown,
   Trash2,
-  Save,
+  Layers,
   EyeOff,
+  Search,
+  PanelRight,
   TextCursorInput,
   Maximize2,
   Minimize2,
@@ -25,7 +22,7 @@ import {
   Replace,
   Move,
 } from "lucide-react";
-import { csrfToken } from "./api";
+import { api, csrfToken, uploadFile } from "./api";
 import { loadPdf, pageImages, type PageImage } from "./pdf";
 import { useText } from "./i18n";
 
@@ -68,10 +65,12 @@ export default function PdfEditor({
   jobId,
   onSave,
   busy,
+  bindSave,
 }: {
   jobId: string;
   onSave: (data: Record<string, unknown>) => void;
   busy: boolean;
+  bindSave?: (save: () => void) => void;
 }) {
   const t = useText();
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -98,9 +97,24 @@ export default function PdfEditor({
     [watermark, setWatermark] = useState(""),
     [numbers, setNumbers] = useState(false),
     [flatten, setFlatten] = useState(false),
-    [insertPdf, setInsertPdf] = useState(""),
+    [inserting, setInserting] = useState(false),
     [originalPages, setOriginalPages] = useState(0),
     [extraDoc, setExtraDoc] = useState<PDFDocumentProxy>();
+  const [findOpen, setFindOpen] = useState(false);
+  const [docOpen, setDocOpen] = useState(() => typeof matchMedia !== "function" || !matchMedia("(max-width: 760px)").matches);
+  useEffect(() => {
+    const media = matchMedia("(max-width: 760px)");
+    const sync = () => {
+      if (media.matches) {
+        setDocOpen(false);
+        setPageMenu(false);
+      }
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const [pageMenu, setPageMenu] = useState(false);
   const [password, setPassword] = useState(""),
     [attempt, setAttempt] = useState(0),
     [error, setError] = useState(""),
@@ -853,9 +867,39 @@ export default function PdfEditor({
       watermark,
       numbers,
       flatten,
-      insert_pdf: insertPdf || undefined,
     });
   }
+  async function insertPdf(file: File) {
+    setInserting(true);
+    setError("");
+    try {
+      const status = await api<{ max_upload_mb: number }>("/status");
+      if (file.size > status.max_upload_mb * 1024 ** 2) {
+        setError(t("O ficheiro excede o limite de envio.", "The file is over the upload limit."));
+        return;
+      }
+      const added = await api<{ index: number }>(`/jobs/${jobId}/files`, "POST", {
+        name: file.name.toLowerCase().endsWith(".pdf") ? file.name : "insert.pdf",
+        size: file.size,
+      });
+      await uploadFile(jobId, added.index, file, () => {});
+      const extra = await loadPdf(`/api/jobs/${jobId}/original/${added.index}`);
+      setExtraDoc(extra);
+      setOrder((current) => {
+        const next = [...current];
+        const at = next.indexOf(page) + 1;
+        next.splice(at, 0, ...Array.from({ length: extra.numPages }, (_, i) => originalPages + i + 1));
+        return next;
+      });
+    } catch {
+      setError(t("Não foi possível inserir esse PDF.", "Could not insert that PDF."));
+    } finally {
+      setInserting(false);
+    }
+  }
+  useEffect(() => {
+    bindSave?.(savePdf);
+  });
   function insertBlank() {
     const id = -blankCount.current;
     blankCount.current += 1;
@@ -890,7 +934,8 @@ export default function PdfEditor({
       }
       if (mod && event.key.toLowerCase() === "f") {
         event.preventDefault();
-        findInput.current?.focus();
+        setFindOpen(true);
+        window.setTimeout(() => findInput.current?.focus(), 0);
         return;
       }
       if (mod && event.key.toLowerCase() === "z") {
@@ -976,7 +1021,7 @@ export default function PdfEditor({
       </div>
     );
   return (
-    <div className={"pdf-editor " + (wide ? "wide" : "")}>
+    <div className={"pdf-editor " + (wide ? "wide" : "") + (pageMenu ? " pages-open" : "") + (docOpen ? " doc-open" : "")}>
       {editing && (
         <div
           className="run-editor"
@@ -1076,50 +1121,85 @@ export default function PdfEditor({
         </div>
       )}
       <div
-        className="editor-tools"
+        className="editor-bar"
         role="toolbar"
         aria-label={t("Ferramentas de edição", "Editing tools")}
       >
-        {modes.map(([id, Icon, label]) => (
-          <button
-            key={id}
-            className={"editor-tool " + (mode === id ? "selected" : "")}
-            onClick={() => {
-              setMode(id);
-              if (id === "image") fileInput.current?.click();
-            }}
-            aria-pressed={mode === id}
-          >
-            <Icon size={17} />
-            <span>{label}</span>
-          </button>
+        {[
+          ["edit"],
+          ["text", "image", "signature", "draw", "rect"],
+          ["highlight", "underline", "strike", "note", "link"],
+          ["redact"],
+        ].map((group) => (
+          <div className="editor-group" key={group.join("-")}>
+            {group.map((id) => {
+              const item = modes.find((entry) => entry[0] === id);
+              if (!item) return null;
+              const Icon = item[1];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={"editor-icon " + (mode === id ? "selected" : "")}
+                  title={item[2]}
+                  aria-label={item[2]}
+                  aria-pressed={mode === id}
+                  onClick={() => {
+                    setMode(id);
+                    if (id === "image") fileInput.current?.click();
+                  }}
+                >
+                  <Icon size={18} />
+                </button>
+              );
+            })}
+          </div>
         ))}
-        <button
-          className="editor-tool"
-          onClick={() => setWide((value) => !value)}
-          aria-pressed={wide}
-        >
-          {wide ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
-          {wide ? t("Reduzir", "Shrink") : t("Ecrã inteiro", "Fullscreen")}
-        </button>
-        <button
-          className="editor-tool"
-          disabled={!marks.length}
-          onClick={undoLast}
-        >
-          <Undo2 size={17} />
-          {t("Desfazer", "Undo")}
-        </button>
-        <button
-          className="editor-tool"
-          disabled={!undone.length}
-          onClick={redoLast}
-        >
-          <Redo2 size={17} />
-          {t("Refazer", "Redo")}
-        </button>
+        <div className="editor-group">
+          <button type="button" className={"editor-icon " + (pageMenu ? "selected" : "")} title={t("Páginas", "Pages")} aria-label={t("Páginas", "Pages")} aria-pressed={pageMenu} onClick={() => setPageMenu((value) => !value)}>
+            <Layers size={18} />
+          </button>
+        </div>
+        <div className="editor-group editor-group-end">
+          <button type="button" className="editor-icon" title={t("Desfazer", "Undo")} aria-label={t("Desfazer", "Undo")} disabled={!marks.length} onClick={undoLast}>
+            <Undo2 size={18} />
+          </button>
+          <button type="button" className="editor-icon" title={t("Refazer", "Redo")} aria-label={t("Refazer", "Redo")} disabled={!undone.length} onClick={redoLast}>
+            <Redo2 size={18} />
+          </button>
+          <button type="button" className="editor-icon" title={t("Reduzir zoom", "Zoom out")} aria-label={t("Reduzir zoom", "Zoom out")} disabled={zoom <= 0.5} onClick={() => setZoom((v) => Math.max(0.5, Math.round((v - 0.25) * 100) / 100))}>
+            <ZoomOut size={18} />
+          </button>
+          <button type="button" className="editor-zoom" aria-label={t("Repor o zoom", "Reset zoom")} onClick={() => setZoom(1)}>
+            {Math.round(zoom * 100)}%
+          </button>
+          <button type="button" className="editor-icon" title={t("Aumentar zoom", "Zoom in")} aria-label={t("Aumentar zoom", "Zoom in")} disabled={zoom >= 3} onClick={() => setZoom((v) => Math.min(3, Math.round((v + 0.25) * 100) / 100))}>
+            <ZoomIn size={18} />
+          </button>
+          <button type="button" className={"editor-icon " + (findOpen ? "selected" : "")} title={t("Procurar", "Find")} aria-label={t("Procurar", "Find")} aria-pressed={findOpen} onClick={() => setFindOpen((value) => !value)}>
+            <Search size={18} />
+          </button>
+          <button type="button" className={"editor-icon " + (docOpen ? "selected" : "")} title={t("Documento", "Document")} aria-label={t("Documento", "Document")} aria-pressed={docOpen} onClick={() => setDocOpen((value) => !value)}>
+            <PanelRight size={18} />
+          </button>
+          <button type="button" className="editor-icon" title={wide ? t("Reduzir", "Shrink") : t("Ecrã inteiro", "Fullscreen")} aria-label={wide ? t("Reduzir", "Shrink") : t("Ecrã inteiro", "Fullscreen")} aria-pressed={wide} onClick={() => setWide((value) => !value)}>
+            {wide ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
+          </button>
+        </div>
       </div>
-      <div className="editor-properties">
+      {findOpen && (
+        <div className="editor-find">
+          <label>
+            {t("Procurar", "Find")}
+            <input ref={findInput} value={find} maxLength={200} onChange={(e) => setFind(e.target.value)} />
+          </label>
+          <label>
+            {t("Substituir", "Replace")}
+            <input value={replacement} maxLength={1000} onChange={(e) => setReplacement(e.target.value)} />
+          </label>
+        </div>
+      )}
+      <div className={"editor-properties editor-options" + (mode === "edit" ? " is-empty" : "")}>
         {["text", "signature", "note", "link"].includes(mode) && (
           <>
             <label>
@@ -1239,6 +1319,27 @@ export default function PdfEditor({
               </small>
             </button>
           ))}
+          <div className="page-menu">
+            <button type="button" className="secondary compact" aria-expanded={pageMenu} onClick={() => setPageMenu((value) => !value)}>
+              {t("Página", "Page")}
+            </button>
+            {pageMenu && (
+              <div className="page-menu-list">
+                <button type="button" onClick={() => setRotations((r) => ({ ...r, [page]: ((r[page] || 0) + 90) % 360 }))}>
+                  {t("Rodar ao guardar", "Rotate on save")} {rotations[page] || 0}°
+                </button>
+                <button type="button" disabled={order.indexOf(page) === 0} onClick={() => movePage(-1)}>{t("Mover página para cima", "Move page up")}</button>
+                <button type="button" disabled={order.indexOf(page) === order.length - 1} onClick={() => movePage(1)}>{t("Mover página para baixo", "Move page down")}</button>
+                <button type="button" disabled={order.length === 1} onClick={() => { const next = order.filter((n) => n !== page); setOrder(next); setPage(next[0]); }}>{t("Eliminar página", "Delete page")}</button>
+                <button type="button" onClick={insertBlank}>{t("Inserir página", "Insert page")}</button>
+                <button type="button" disabled={order.length === 1} onClick={() => setOrder([page])}>{t("Extrair esta página", "Extract this page")}</button>
+                <label>
+                  {inserting ? t("A inserir…", "Inserting…") : t("Inserir PDF", "Insert PDF")}
+                  <input type="file" accept="application/pdf" hidden disabled={inserting || Boolean(extraDoc)} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void insertPdf(file); }} />
+                </label>
+              </div>
+            )}
+          </div>
         </aside>
         <div className="paper-scroller">
           <div
@@ -1561,6 +1662,31 @@ export default function PdfEditor({
             )}
           </div>
         </div>
+        {docOpen && (
+          <aside className="editor-doc">
+            <strong>{t("Documento", "Document")}</strong>
+            <label>
+              {t("Cabeçalho", "Header")}
+              <input value={header} maxLength={120} onChange={(e) => setHeader(e.target.value)} />
+            </label>
+            <label>
+              {t("Rodapé", "Footer")}
+              <input value={footer} maxLength={120} onChange={(e) => setFooter(e.target.value)} />
+            </label>
+            <label>
+              {t("Marca de água", "Watermark")}
+              <input value={watermark} maxLength={120} onChange={(e) => setWatermark(e.target.value)} />
+            </label>
+            <label className="editor-check">
+              <input type="checkbox" checked={numbers} onChange={(e) => setNumbers(e.target.checked)} />
+              {t("Numerar páginas", "Page numbers")}
+            </label>
+            <label className="editor-check">
+              <input type="checkbox" checked={flatten} onChange={(e) => setFlatten(e.target.checked)} />
+              {t("Achatar formulário", "Flatten form")}
+            </label>
+          </aside>
+        )}
       </div>
       {selected >= 0 && marks[selected] && (
         <div className="selection-bar">
@@ -1580,155 +1706,6 @@ export default function PdfEditor({
           </button>
         </div>
       )}
-      <div className="editor-page-actions">
-        <button
-          className="icon-btn"
-          disabled={zoom <= 0.5}
-          onClick={() =>
-            setZoom((v) => Math.max(0.5, Math.round((v - 0.25) * 100) / 100))
-          }
-          aria-label={t("Reduzir zoom", "Zoom out")}
-        >
-          <ZoomOut size={18} />
-        </button>
-        <button
-          className="link zoom-reset"
-          onClick={() => setZoom(1)}
-          aria-label={t("Repor o zoom", "Reset zoom")}
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          className="icon-btn"
-          disabled={zoom >= 3}
-          onClick={() =>
-            setZoom((v) => Math.min(3, Math.round((v + 0.25) * 100) / 100))
-          }
-          aria-label={t("Aumentar zoom", "Zoom in")}
-        >
-          <ZoomIn size={18} />
-        </button>
-        <button
-          className="icon-btn"
-          disabled={order.indexOf(page) === 0}
-          onClick={() => setPage(order[order.indexOf(page) - 1])}
-          aria-label={t("Página anterior", "Previous page")}
-        >
-          <ChevronLeft size={18} />
-        </button>
-        <span>
-          {t("Página", "Page")} {order.indexOf(page) + 1} / {order.length}
-        </span>
-        <button
-          className="icon-btn"
-          disabled={order.indexOf(page) === order.length - 1}
-          onClick={() => setPage(order[order.indexOf(page) + 1])}
-          aria-label={t("Página seguinte", "Next page")}
-        >
-          <ChevronRight size={18} />
-        </button>
-        <button
-          className="secondary compact"
-          onClick={() =>
-            setRotations((r) => ({ ...r, [page]: ((r[page] || 0) + 90) % 360 }))
-          }
-        >
-          <RotateCw size={15} />
-          {t("Rodar ao guardar", "Rotate on save")} {rotations[page] || 0}°
-        </button>
-        <button
-          className="icon-btn"
-          disabled={order.indexOf(page) === 0}
-          onClick={() => movePage(-1)}
-          aria-label={t("Mover página para cima", "Move page up")}
-        >
-          <ArrowUp size={18} />
-        </button>
-        <button
-          className="icon-btn"
-          disabled={order.indexOf(page) === order.length - 1}
-          onClick={() => movePage(1)}
-          aria-label={t("Mover página para baixo", "Move page down")}
-        >
-          <ArrowDown size={18} />
-        </button>
-        <button
-          className="icon-btn delete"
-          disabled={order.length === 1}
-          onClick={() => {
-            const next = order.filter((n) => n !== page);
-            setOrder(next);
-            setPage(next[0]);
-          }}
-          aria-label={t("Eliminar página", "Delete page")}
-        >
-          <Trash2 size={17} />
-        </button>
-        <button className="secondary compact" onClick={insertBlank}>
-          {t("Inserir página", "Insert page")}
-        </button>
-        <button
-          className="secondary compact"
-          disabled={order.length === 1}
-          onClick={() => setOrder([page])}
-        >
-          {t("Extrair esta página", "Extract this page")}
-        </button>
-        <label className="secondary compact">
-          {t("Inserir PDF", "Insert PDF")}
-          <input
-            type="file"
-            accept="application/pdf"
-            hidden
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              if (file.size > 900_000) {
-                setError(t("O PDF a inserir tem de ter menos de 900 KB.", "The PDF to insert must be under 900 KB."));
-                return;
-              }
-              const reader = new FileReader();
-              reader.onload = async () => {
-                const data = String(reader.result || "");
-                const bytes = Uint8Array.from(atob(data.split(",")[1]), (ch) => ch.charCodeAt(0));
-                const extra = await loadPdf(bytes);
-                setExtraDoc(extra);
-                setInsertPdf(data);
-                setOrder((current) => {
-                  const next = [...current];
-                  const at = next.indexOf(page) + 1;
-                  next.splice(at, 0, ...Array.from({ length: extra.numPages }, (_, i) => originalPages + i + 1));
-                  return next;
-                });
-              };
-              reader.readAsDataURL(file);
-            }}
-          />
-        </label>
-      </div>
-      <div className="editor-properties editor-stamps">
-        <label>
-          {t("Cabeçalho", "Header")}
-          <input value={header} maxLength={120} onChange={(e) => setHeader(e.target.value)} />
-        </label>
-        <label>
-          {t("Rodapé", "Footer")}
-          <input value={footer} maxLength={120} onChange={(e) => setFooter(e.target.value)} />
-        </label>
-        <label>
-          {t("Marca de água", "Watermark")}
-          <input value={watermark} maxLength={120} onChange={(e) => setWatermark(e.target.value)} />
-        </label>
-        <label>
-          <input type="checkbox" checked={numbers} onChange={(e) => setNumbers(e.target.checked)} />
-          {t("Numerar páginas", "Page numbers")}
-        </label>
-        <label>
-          <input type="checkbox" checked={flatten} onChange={(e) => setFlatten(e.target.checked)} />
-          {t("Achatar formulário", "Flatten form")}
-        </label>
-      </div>
       {marks.some((m) => m.type === "redact") && (
         <p className="notice">
           {t(
@@ -1742,24 +1719,6 @@ export default function PdfEditor({
           {error}
         </p>
       )}
-      <div className="editor-save">
-        <label>
-          {t("Procurar", "Find")}
-          <input ref={findInput} value={find} maxLength={200} onChange={(e) => setFind(e.target.value)} />
-        </label>
-        <label>
-          {t("Substituir", "Replace")}
-          <input value={replacement} maxLength={1000} onChange={(e) => setReplacement(e.target.value)} />
-        </label>
-        <button
-          className="primary"
-          disabled={busy}
-          onClick={savePdf}
-        >
-          <Save size={17} />
-          {t("Guardar PDF", "Save PDF")}
-        </button>
-      </div>
     </div>
   );
 }

@@ -5,6 +5,19 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
+FROM python:3.12-slim-bookworm AS libredwg
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential curl ca-certificates xz-utils pkg-config \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL -o /tmp/libredwg.tar.xz https://github.com/LibreDWG/libredwg/releases/download/0.15/libredwg-0.15.tar.xz \
+    && echo "fa24ad4798fcb68ac3432bc6658f037a58d094bde764fa2ca32d86a25266b48d  /tmp/libredwg.tar.xz" | sha256sum -c \
+    && tar -xf /tmp/libredwg.tar.xz -C /tmp \
+    && cd /tmp/libredwg-0.15 \
+    && ./configure --disable-bindings --disable-docs --prefix=/opt/libredwg \
+    && make -j"$(nproc)" \
+    && make install \
+    && rm -rf /tmp/libredwg.tar.xz /tmp/libredwg-0.15
+
 FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/data WEB_DIR=/app/web/dist MODELS_DIR=/data/models \
@@ -14,6 +27,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ocrmypdf tesseract-ocr-por tesseract-ocr-eng libmagic1 libcairo2 fonts-dejavu-core \
     fonts-liberation fontconfig ca-certificates tini util-linux \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=libredwg /opt/libredwg /opt/libredwg
+ENV PATH="/opt/libredwg/bin:${PATH}" LD_LIBRARY_PATH="/opt/libredwg/lib"
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --upgrade "pip>=26.2" && pip install --no-cache-dir -r requirements.txt

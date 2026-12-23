@@ -54,20 +54,48 @@ def test_page_order_and_blank(tmp_path):
     assert len(PdfReader(out / "edited.pdf").pages) == 3
 
 
+def test_insert_pdf_uses_the_job_upload(admin_client, pdf_bytes):
+    from conftest import upload
+    from test_jobs import finish
+    jid = upload(admin_client, pdf_bytes)
+    added = admin_client.post(f"/api/jobs/{jid}/files", json={"name": "extra.pdf", "size": len(pdf_bytes)})
+    assert added.status_code == 200, added.text
+    put = admin_client.put(f"/api/jobs/{jid}/files/1", content=pdf_bytes, headers={"content-type": "application/octet-stream"})
+    assert put.status_code == 200, put.text
+    run = admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_edit", "options": {"pages": "1,3", "annotations": []}})
+    assert run.status_code == 200, run.text
+    folder = finish(jid)
+    assert len(PdfReader(next((folder / "output").glob("*.pdf"))).pages) == 2
+
+
 def test_insert_pdf_pages(tmp_path):
     source = tmp_path / "in.pdf"
     extra = tmp_path / "extra.pdf"
     _pdf(source)
     _pdf(extra)
-    import base64
     out = tmp_path / "out"
     out.mkdir()
     edit_pdf(PdfReader(source), source, out, {
-        "insert_pdf": base64.b64encode(extra.read_bytes()).decode(),
+        "_insert_path": str(extra),
         "pages": "1,3,2,4",
         "annotations": [],
     })
     assert len(PdfReader(out / "edited.pdf").pages) == 4
+
+
+def test_dwg_to_pdf(tmp_path):
+    import shutil
+    from pathlib import Path
+    if not shutil.which("dwg2dxf"):
+        import pytest
+        pytest.skip("LibreDWG is not installed")
+    dwg = Path(__file__).parent / "fixtures" / "part.dwg"
+    source = tmp_path / "part.dwg"
+    source.write_bytes(dwg.read_bytes())
+    out = tmp_path / "out"
+    out.mkdir()
+    cad_pdf([source], out, {})
+    assert (out / "drawing.pdf").read_bytes().startswith(b"%PDF")
 
 
 def test_dxf_to_pdf(tmp_path):

@@ -457,12 +457,9 @@ def edit_pdf(reader, path, output, options):
             item for item in annotations
             if not (isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text")))
         ]
-    inserted = options.get("insert_pdf")
-    if isinstance(inserted, str) and inserted:
-        raw = base64.b64decode(inserted.split(",")[-1], validate=True)
-        if len(raw) > 900_000 or not raw.startswith(b"%PDF"):
-            raise ValueError("invalid_option")
-        extra = PdfReader(io.BytesIO(raw))
+    extra_path = options.get("_insert_path")
+    if extra_path:
+        extra = PdfReader(extra_path)
         if extra.is_encrypted or not extra.pages or len(reader.pages) + len(extra.pages) > config.MAX_PAGES:
             raise ValueError("invalid_pages")
         merged = PdfWriter()
@@ -700,6 +697,9 @@ def pdf_jobs(paths, output, op, options):
         decrypted.append(reader)
         decrypted.write(source_path)
     if op == "pdf_edit":
+        options = {key: value for key, value in options.items() if key != "_insert_path"}
+        if len(paths) > 1:
+            options["_insert_path"] = str(paths[1])
         return edit_pdf(reader, paths[0], output, options)
     if op == "pdf_text":
         with (output / "text.txt").open("w", encoding="utf-8") as out:

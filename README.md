@@ -45,3 +45,5 @@ To update, change the image tag in the project or pull `ghcr.io/dinismagoptofici
 ## License
 
 MIT. Created by [Dinis Mago](https://github.com/dinismagoptoficial).
+
+The container also ships LibreDWG `dwg2dxf` as a separate GPL-3.0 program. See `THIRD_PARTY_NOTICES.md`.

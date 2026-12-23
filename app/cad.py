@@ -17,7 +17,8 @@ def dwg_to_dxf(source, dest):
         raise ValueError("tool_unavailable")
     result = subprocess.run(
         [tool, "-y", "-o", str(dest), str(source)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=config.JOB_TIMEOUT, check=False,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=min(120, config.JOB_TIMEOUT), check=False,
     )
     if result.returncode != 0 or not dest.is_file():
         raise ValueError("conversion_failed")

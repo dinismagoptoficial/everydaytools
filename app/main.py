@@ -527,6 +527,34 @@ def create_job(body: UploadSpec, user=Depends(security.session)):
     return {"id": uid}
 
 
+@app.post("/api/jobs/{job_id}/files")
+def add_file(job_id: str, body: FileSpec, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
+    name = security.safe_name(body.name)
+    ext = name.rsplit(".", 1)[-1].lower()
+    if ext not in ALLOWED:
+        raise HTTPException(400, "unsupported_format")
+    prefs = settings()
+    if body.size > prefs["max_upload_mb"] * 1024**2:
+        raise HTTPException(413, "too_large")
+    with storage.lock(job_id):
+        with connect(True) as db:
+            row = storage.owned_job(db, job_id, user["id"])
+            files = json.loads(row["files"])
+            if row["state"] != "PENDING" or row["ready"] or row["running"]:
+                raise HTTPException(409, "invalid_state")
+            if len(files) > 2 or (len(files) == 2 and files[1]["uploaded"]):
+                raise HTTPException(409, "invalid_state")
+            kept = files[:1]
+            size = kept[0]["size"] + body.size
+            if size > prefs["max_upload_mb"] * 1024**2:
+                raise HTTPException(413, "too_large")
+            storage.check_quota(db, body.size, prefs, "MEDIUM")
+            kept.append({"name": name, "ext": ext, "size": body.size, "uploaded": False})
+            db.execute("UPDATE jobs SET files=? WHERE id=?", (json.dumps(kept), job_id))
+    return {"index": 1}
+
+
 @app.put("/api/jobs/{job_id}/files/{index}")
 async def upload(job_id: str, index: int, request: Request, user=Depends(security.session)):
     security.require_scope(user, "jobs")
@@ -615,7 +643,8 @@ def run(job_id: str, body: RunSpec, user=Depends(security.session)):
             pending = db.execute("SELECT count(*) FROM jobs WHERE user_id=? AND state IN ('PENDING','PROCESSING')", (user["id"],)).fetchone()[0]
             if row["state"] != "PENDING" and pending >= settings(db)["max_pending"]:
                 raise HTTPException(429, "pending_limit")
-            if any(f["ext"] not in exts for f in files) or (not batch and len(files) > 1):
+            extra_pdf = body.operation == "pdf_edit" and len(files) == 2 and all(f["ext"] == "pdf" for f in files)
+            if not extra_pdf and (any(f["ext"] not in exts for f in files) or (not batch and len(files) > 1)):
                 raise HTTPException(400, "unsupported_operation")
             if sum(f["size"] for f in files) > 20 * 1024**2 and cls == "LIGHT":
                 cls = "MEDIUM"

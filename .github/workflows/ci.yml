@@ -16,7 +16,17 @@ jobs:
         with:
           node-version: "22"
       - name: System tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf ghostscript ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qpdf ghostscript ffmpeg build-essential curl xz-utils pkg-config
+      - name: LibreDWG
+        run: |
+          curl -fsSL -o /tmp/libredwg.tar.xz https://github.com/LibreDWG/libredwg/releases/download/0.15/libredwg-0.15.tar.xz
+          echo "fa24ad4798fcb68ac3432bc6658f037a58d094bde764fa2ca32d86a25266b48d  /tmp/libredwg.tar.xz" | sha256sum -c
+          tar -xf /tmp/libredwg.tar.xz -C /tmp
+          cd /tmp/libredwg-0.15
+          ./configure --disable-bindings --disable-docs --prefix=/usr/local
+          make -j"$(nproc)"
+          sudo make install
+          sudo ldconfig
       - name: Python
         run: |
           python -m pip install -r requirements.txt -r requirements-dev.txt pip-audit
