@@ -93,6 +93,14 @@ export default function PdfEditor({
     [color, setColor] = useState("#982b3b");
   const [find, setFind] = useState(""),
     [replacement, setReplacement] = useState("");
+  const [header, setHeader] = useState(""),
+    [footer, setFooter] = useState(""),
+    [watermark, setWatermark] = useState(""),
+    [numbers, setNumbers] = useState(false),
+    [flatten, setFlatten] = useState(false),
+    [insertPdf, setInsertPdf] = useState(""),
+    [originalPages, setOriginalPages] = useState(0),
+    [extraDoc, setExtraDoc] = useState<PDFDocumentProxy>();
   const [password, setPassword] = useState(""),
     [attempt, setAttempt] = useState(0),
     [error, setError] = useState(""),
@@ -152,6 +160,7 @@ export default function PdfEditor({
           return;
         }
         setDoc(pdf);
+        setOriginalPages(pdf.numPages);
         setOrder(Array.from({ length: pdf.numPages }, (_, i) => i + 1));
         setError("");
       })
@@ -177,6 +186,8 @@ export default function PdfEditor({
     setPictures([]);
     setPicked(-1);
     setSelected(-1);
+    const source = page > originalPages && extraDoc ? extraDoc : doc;
+    const sourcePage = page > originalPages ? page - originalPages : page;
     if (page < 1) {
       const target = canvas.current;
       if (target) {
@@ -192,8 +203,8 @@ export default function PdfEditor({
       setRendering(false);
       return;
     }
-    doc
-      .getPage(page)
+    source
+      .getPage(sourcePage)
       .then(async (p) => {
         if (disposed || !canvas.current) return;
         const original = p.getViewport({ scale: 1 });
@@ -284,7 +295,7 @@ export default function PdfEditor({
       disposed = true;
       task?.cancel();
     };
-  }, [doc, page, dimensions.w, dimensions.h]);
+  }, [doc, extraDoc, originalPages, page, dimensions.w, dimensions.h]);
   useEffect(() => {
     const previewable = marks.filter(
       (mark) =>
@@ -345,6 +356,9 @@ export default function PdfEditor({
     ["draw", PenLine, t("Desenhar", "Draw")],
     ["highlight", Highlighter, t("Realçar", "Highlight")],
     ["underline", Underline, t("Sublinhar", "Underline")],
+    ["strike", Underline, t("Rasurar", "Strike")],
+    ["note", Type, t("Nota", "Note")],
+    ["link", Type, t("Ligação", "Link")],
     ["rect", Square, t("Retângulo", "Rectangle")],
     ["redact", EyeOff, t("Ocultar", "Redact")],
     ["image", ImagePlus, t("Imagem", "Image")],
@@ -704,7 +718,7 @@ export default function PdfEditor({
   }
   function down(e: React.PointerEvent) {
     if (rendering || e.button !== 0) return;
-    if ((mode === "text" || mode === "signature") && !text.trim()) {
+    if ((mode === "text" || mode === "signature" || mode === "note" || mode === "link") && !text.trim()) {
       setError(
         t(
           "Escreve primeiro o texto ou o nome da assinatura.",
@@ -834,6 +848,12 @@ export default function PdfEditor({
       password,
       find,
       replacement,
+      header,
+      footer,
+      watermark,
+      numbers,
+      flatten,
+      insert_pdf: insertPdf || undefined,
     });
   }
   function insertBlank() {
@@ -1100,12 +1120,16 @@ export default function PdfEditor({
         </button>
       </div>
       <div className="editor-properties">
-        {["text", "signature"].includes(mode) && (
+        {["text", "signature", "note", "link"].includes(mode) && (
           <>
             <label>
               {mode === "signature"
                 ? t("Nome da assinatura visual", "Visual signature name")
-                : t("Texto a adicionar", "Text to add")}
+                : mode === "link"
+                  ? t("Endereço https", "https address")
+                  : mode === "note"
+                    ? t("Texto da nota", "Note text")
+                    : t("Texto a adicionar", "Text to add")}
               <input
                 value={text}
                 maxLength={1000}
@@ -1202,7 +1226,13 @@ export default function PdfEditor({
               onDrop={(event) => event.preventDefault()}
               onClick={() => setPage(n)}
             >
-              {n > 0 ? <FilePage doc={doc} n={n} /> : <span className="blank-thumb" />}
+              {n > originalPages && extraDoc ? (
+                <FilePage doc={extraDoc} n={n - originalPages} />
+              ) : n > 0 ? (
+                <FilePage doc={doc} n={n} />
+              ) : (
+                <span className="blank-thumb" />
+              )}
               <small>
                 {i + 1}
                 {rotations[String(n)] ? ` · ${rotations[String(n)]}°` : ""}
@@ -1637,6 +1667,67 @@ export default function PdfEditor({
         <button className="secondary compact" onClick={insertBlank}>
           {t("Inserir página", "Insert page")}
         </button>
+        <button
+          className="secondary compact"
+          disabled={order.length === 1}
+          onClick={() => setOrder([page])}
+        >
+          {t("Extrair esta página", "Extract this page")}
+        </button>
+        <label className="secondary compact">
+          {t("Inserir PDF", "Insert PDF")}
+          <input
+            type="file"
+            accept="application/pdf"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              if (file.size > 900_000) {
+                setError(t("O PDF a inserir tem de ter menos de 900 KB.", "The PDF to insert must be under 900 KB."));
+                return;
+              }
+              const reader = new FileReader();
+              reader.onload = async () => {
+                const data = String(reader.result || "");
+                const bytes = Uint8Array.from(atob(data.split(",")[1]), (ch) => ch.charCodeAt(0));
+                const extra = await loadPdf(bytes);
+                setExtraDoc(extra);
+                setInsertPdf(data);
+                setOrder((current) => {
+                  const next = [...current];
+                  const at = next.indexOf(page) + 1;
+                  next.splice(at, 0, ...Array.from({ length: extra.numPages }, (_, i) => originalPages + i + 1));
+                  return next;
+                });
+              };
+              reader.readAsDataURL(file);
+            }}
+          />
+        </label>
+      </div>
+      <div className="editor-properties">
+        <label>
+          {t("Cabeçalho", "Header")}
+          <input value={header} maxLength={120} onChange={(e) => setHeader(e.target.value)} />
+        </label>
+        <label>
+          {t("Rodapé", "Footer")}
+          <input value={footer} maxLength={120} onChange={(e) => setFooter(e.target.value)} />
+        </label>
+        <label>
+          {t("Marca de água", "Watermark")}
+          <input value={watermark} maxLength={120} onChange={(e) => setWatermark(e.target.value)} />
+        </label>
+        <label>
+          <input type="checkbox" checked={numbers} onChange={(e) => setNumbers(e.target.checked)} />
+          {t("Numerar páginas", "Page numbers")}
+        </label>
+        <label>
+          <input type="checkbox" checked={flatten} onChange={(e) => setFlatten(e.target.checked)} />
+          {t("Achatar formulário", "Flatten form")}
+        </label>
       </div>
       {marks.some((m) => m.type === "redact") && (
         <p className="notice">

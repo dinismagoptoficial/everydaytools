@@ -457,6 +457,22 @@ def edit_pdf(reader, path, output, options):
             item for item in annotations
             if not (isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text")))
         ]
+    inserted = options.get("insert_pdf")
+    if isinstance(inserted, str) and inserted:
+        raw = base64.b64decode(inserted.split(",")[-1], validate=True)
+        if len(raw) > 900_000 or not raw.startswith(b"%PDF"):
+            raise ValueError("invalid_option")
+        extra = PdfReader(io.BytesIO(raw))
+        if extra.is_encrypted or not extra.pages or len(reader.pages) + len(extra.pages) > config.MAX_PAGES:
+            raise ValueError("invalid_pages")
+        merged = PdfWriter()
+        merged.append(reader)
+        merged.append(extra)
+        packed = io.BytesIO()
+        merged.write(packed)
+        path = output.parent / "inserted.pdf"
+        path.write_bytes(packed.getvalue())
+        reader = PdfReader(path)
     order = edit_order(options.get("pages", ""), len(reader.pages))
     rotations = options.get("rotations", {}) or {}
     try:
@@ -560,15 +576,17 @@ def edit_pdf(reader, path, output, options):
                         point_size -= 0.5
                 c.setFont(face, point_size)
                 c.drawString(x, y + max(0, (h - point_size * 0.72) / 2), body)
-            elif kind in ("text", "signature"):
+            elif kind in ("text", "signature") and not a.get("data"):
                 c.setFont(face, number(a, "size", 16, 6, 100))
                 c.drawString(x, y, str(a.get("text", ""))[:1000])
-            elif kind == "highlight":
-                c.setFillColorRGB(1, 0.85, 0)
-                c.setFillAlpha(0.3)
-                c.rect(x, y, w, h, fill=1, stroke=0)
-            elif kind == "underline":
-                c.line(x, y, x + w, y)
+            elif kind in ("highlight", "underline", "strike", "note", "link"):
+                continue
+            elif kind == "signature" and a.get("data"):
+                raw = base64.b64decode(str(a.get("data", "")).split(",")[-1], validate=True)
+                with Image.open(io.BytesIO(raw)) as im:
+                    if im.width * im.height > Image.MAX_IMAGE_PIXELS:
+                        raise ValueError("image_too_large")
+                    c.drawImage(ImageReader(im), x, y, w, h, mask="auto")
             elif kind == "rect":
                 c.rect(x, y, w, h, fill=0, stroke=1)
             elif kind == "draw":
@@ -601,7 +619,33 @@ def edit_pdf(reader, path, output, options):
             page.rotate(rotation)
         if not keep_forms:
             writer.add_page(page)
-    writer.write(output / "edited.pdf")
+    target = output / "edited.pdf"
+    writer.write(target)
+    from .pdf_marks import MARKUP, apply_marks, stamp_pages
+    marks = []
+    for position, page_key in enumerate(order, start=1):
+        if not isinstance(page_key, int):
+            continue
+        for item in annotations:
+            if isinstance(item, dict) and item.get("type") in MARKUP and int(item.get("page", 1)) == page_key + 1:
+                marks.append({**item, "page": position})
+    stamp_pages(target, options)
+    apply_marks(target, marks)
+    fields = options.get("fields")
+    if isinstance(fields, dict) and fields:
+        filled = PdfReader(target)
+        out = PdfWriter()
+        out.append(filled)
+        for page in out.pages:
+            out.update_page_form_field_values(page, {str(k): str(v)[:500] for k, v in fields.items()}, auto_regenerate=False)
+        out.write(target)
+    if options.get("flatten"):
+        flat = PdfReader(target)
+        out = PdfWriter()
+        out.append(flat)
+        if "/AcroForm" in out._root_object:
+            del out._root_object["/AcroForm"]
+        out.write(target)
 
 
 def pdf_jobs(paths, output, op, options):
@@ -765,6 +809,23 @@ def decode_csv(path, encoding):
     return raw.decode(codec)
 
 
+def epub_html(path, work):
+    parts = []
+    with zipfile.ZipFile(path) as archive:
+        names = [name for name in archive.namelist() if name.lower().endswith((".xhtml", ".html", ".htm"))]
+        if not names or len(names) > 200:
+            raise ValueError("damaged_file")
+        for name in names[:80]:
+            info = archive.getinfo(name)
+            if info.file_size > 2_000_000:
+                raise ValueError("too_large")
+            raw = archive.read(name).decode("utf-8", "replace")
+            parts.append(raw)
+    target = work / "source.html"
+    target.write_text("<html><body>" + "\n".join(parts) + "</body></html>", encoding="utf-8")
+    return target
+
+
 def office_jobs(paths, output, op, options):
     fmt = "pdf" if op == "office_pdf" else choice(options, "format", "xlsx", {"xlsx", "csv", "ods"})
     encoding = choice(options, "encoding", "utf-8", {"utf-8", "utf-8-sig", "latin-1", "cp1252"})
@@ -776,6 +837,13 @@ def office_jobs(paths, output, op, options):
         work = output.parent / f"office-{i}"
         work.mkdir()
         source = path
+        if path.suffix == ".md":
+            import html
+            text = path.read_text(encoding="utf-8", errors="replace")[:500000]
+            source = work / "source.html"
+            source.write_text("<pre>" + html.escape(text) + "</pre>", encoding="utf-8")
+        elif path.suffix == ".epub":
+            source = epub_html(path, work)
         if path.suffix == ".csv":
             text = decode_csv(path, encoding)
             source = work / "source.csv"
@@ -1088,6 +1156,9 @@ def process(row, folder, rename=True):
         pdf_jobs(paths, output, op, options)
     elif op.startswith("image_"):
         image_jobs(paths, output, op, options)
+    elif op == "cad_pdf":
+        from .cad import cad_pdf
+        cad_pdf(paths, output, options)
     elif op in {"office_pdf", "sheet_convert"}:
         office_jobs(paths, output, op, options)
     elif op.startswith(("video_", "audio_")):

@@ -5,11 +5,12 @@ from . import config
 
 PDF = {"pdf"}
 IMAGES = {"jpg", "jpeg", "png", "heic", "heif", "webp", "avif", "svg", "gif", "tiff", "bmp"}
-OFFICE = {"doc", "docx", "odt", "rtf", "txt", "html", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"}
-VIDEO = {"mp4", "mov", "mkv", "webm", "avi"}
-AUDIO = {"mp3", "wav", "flac", "aac", "m4a", "ogg"}
+OFFICE = {"doc", "docx", "odt", "rtf", "txt", "html", "md", "epub", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"}
+VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "mpeg", "mpg", "ts", "3gp", "m4v"}
+AUDIO = {"mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "aiff", "wma"}
+CAD = {"dxf", "dwg"}
 ARCHIVES = {"zip", "tar", "gz", "7z"}
-ALLOWED = PDF | IMAGES | OFFICE | VIDEO | AUDIO | ARCHIVES
+ALLOWED = PDF | IMAGES | OFFICE | VIDEO | AUDIO | ARCHIVES | CAD
 
 # id, input family, queue, dependency, multi-file
 OPERATIONS = {
@@ -34,6 +35,7 @@ OPERATIONS = {
     "pdf_repair": (PDF, "LIGHT", "qpdf", False),
     "pdf_linearize": (PDF, "LIGHT", "qpdf", False),
     "office_pdf": (OFFICE, "MEDIUM", "libreoffice", True),
+    "cad_pdf": (CAD, "MEDIUM", "ezdxf", False),
     "sheet_convert": ({"csv", "xlsx", "ods", "xls"}, "MEDIUM", "libreoffice", True),
     "image_convert": (IMAGES, "MEDIUM", None, True),
     "image_compress": (IMAGES, "MEDIUM", None, True),
@@ -67,6 +69,8 @@ OPERATIONS = {
 def available(dependency):
     if dependency is None:
         return True
+    if dependency == "ezdxf":
+        return importlib.util.find_spec("ezdxf") is not None
     if dependency == "model":
         return (config.MODELS / "u2netp.onnx").is_file() and importlib.util.find_spec("onnxruntime") is not None
     return bool(shutil.which(dependency))

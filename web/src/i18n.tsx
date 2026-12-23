@@ -126,6 +126,12 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Prepara o PDF para abrir mais depressa na web.",
     "Prepare the PDF to open faster on the web.",
   ],
+  cad_pdf: [
+    "CAD para PDF",
+    "CAD to PDF",
+    "Converte DXF e DWG para PDF.",
+    "Convert DXF and DWG to PDF.",
+  ],
   office_pdf: [
     "Documentos para PDF",
     "Documents to PDF",

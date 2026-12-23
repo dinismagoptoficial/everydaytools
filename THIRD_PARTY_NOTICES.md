@@ -33,5 +33,8 @@ Everyday Tools source is MIT licensed. Dependencies and system programs keep the
 | OCRmyPDF | MPL-2.0 | Separate executable; https://github.com/ocrmypdf/OCRmyPDF |
 | Tesseract | Apache-2.0 | Local OCR; https://github.com/tesseract-ocr/tesseract |
 | qpdf | Apache-2.0 | PDF structural recovery; https://github.com/qpdf/qpdf |
+| ezdxf | MIT | DXF reading and drawing; https://github.com/mozman/ezdxf |
+| Matplotlib | PSF-based | DXF page rendering; https://matplotlib.org/ |
+| LibreDWG | GPL-3.0 | Optional separate `dwg2dxf` program for DWG; https://www.gnu.org/software/libredwg/ |
 
 No source from these projects is copied into the application. They are imported as libraries or run as separate programs. If you redistribute the container images, keep these notices and meet the source-availability rules of the bundled copyleft programs. Debian source packages and the upstream links in the table above are the references. The MIT license of this project does not relicense those programs.
