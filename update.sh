@@ -83,4 +83,8 @@ if command -v curl >/dev/null 2>&1; then
   fi
 fi
 
+if [[ -f "$install_dir/scripts/setup-mdns.sh" ]]; then
+  bash "$install_dir/scripts/setup-mdns.sh" || true
+fi
+
 echo 'Everyday Tools updated. Accounts and configuration were preserved.'

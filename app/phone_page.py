@@ -41,4 +41,32 @@ button{{display:block;width:100%;min-height:48px;margin-top:12px;border:0;backgr
 """
 
 
+def expired_page(language="en"):
+    pt = language == "pt-PT"
+    title = "Ligação expirada" if pt else "Link expired"
+    text = "Pede um código novo no computador." if pt else "Ask for a new code on the computer."
+    lang = "pt-PT" if pt else "en"
+    return f"""<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(title)}</title>
+<style>
+body{{margin:0;font:16px/1.45 Inter,system-ui,sans-serif;color:#1c1c1e;background:#fff}}
+main{{max-width:420px;margin:0 auto;padding:24px 18px 40px}}
+h1{{font-size:24px;margin:0 0 8px}}
+p{{color:#5c5f66}}
+</style>
+</head>
+<body>
+<main>
+<h1>{escape(title)}</h1>
+<p>{escape(text)}</p>
+</main>
+</body>
+</html>
+"""
+
+
 PAGE = page("en")

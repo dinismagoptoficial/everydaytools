@@ -292,7 +292,7 @@ def test_runtime_image_makes_application_code_readable():
 
 def extract_mdns_helper():
     """The publisher script install.sh writes to /usr/local/bin/everyday-tools-mdns."""
-    body = INSTALLER.read_text(encoding="utf-8")
+    body = (ROOT / "scripts" / "setup-mdns.sh").read_text(encoding="utf-8")
     start = body.index("<<'MDNS'\n") + len("<<'MDNS'\n")
     return body[start:body.index("\nMDNS\n", start)] + "\n"
 
@@ -345,9 +345,13 @@ def test_mdns_helper_stops_when_no_address_is_available(tmp_path):
 
 def test_mdns_unit_starts_on_boot_and_recovers():
     body = INSTALLER.read_text(encoding="utf-8")
-    assert "WantedBy=multi-user.target" in body, "the name must be published again after a reboot"
-    assert "Restart=always" in body
-    assert "systemctl enable everyday-tools-mdns" in body
+    setup = (ROOT / "scripts" / "setup-mdns.sh").read_text(encoding="utf-8")
+    update = (ROOT / "update.sh").read_text(encoding="utf-8")
+    assert "WantedBy=multi-user.target" in setup, "the name must be published again after a reboot"
+    assert "Restart=always" in setup
+    assert "systemctl enable everyday-tools-mdns" in setup
+    assert "setup-mdns.sh" in update
+    assert "setup-mdns.sh" in body
     assert "systemctl enable --now docker" in body, "containers must come back after a reboot"
 
 

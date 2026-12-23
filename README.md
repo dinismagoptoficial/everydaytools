@@ -26,6 +26,8 @@ sudo everyday-tools update
 
 That backs up first, keeps the data volume, `secret.key` and accounts, and rolls back if the health check fails.
 
+Automatic updates are off. To turn them on: `sudo everyday-tools auto-update on`.
+
 ## Data
 
 The app lives in `/opt/everyday-tools`. Accounts and settings are in the Docker volume `everyday-tools_everyday-data`. Backups go to `/opt/everyday-tools/backups`.

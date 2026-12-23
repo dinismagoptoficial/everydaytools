@@ -1148,10 +1148,16 @@ def phone_script():
 
 @app.get("/phone/{token}")
 def phone_page(token: str, lang: str = "en"):
-    phone_link(token)
     from fastapi.responses import HTMLResponse
-    from .phone_page import page
-    return HTMLResponse(page("pt-PT" if lang == "pt-PT" else "en"))
+    from .phone_page import expired_page, page
+    language = "pt-PT" if lang == "pt-PT" else "en"
+    try:
+        phone_link(token)
+    except HTTPException as exc:
+        if exc.status_code == 410:
+            return HTMLResponse(expired_page(language), status_code=410)
+        raise
+    return HTMLResponse(page(language))
 
 
 @app.post("/api/phone/{token}/files")

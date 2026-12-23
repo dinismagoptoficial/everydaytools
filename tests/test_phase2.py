@@ -92,6 +92,9 @@ def test_phone_link_accepts_one_job_only(admin_client):
     token = created["token"]
     page = admin_client.get("/phone/" + token)
     assert page.status_code == 200
+    expired = admin_client.get("/phone/not-a-real-token")
+    assert expired.status_code == 410
+    assert "Link expired" in expired.text or "Ligação expirada" in expired.text
     assert "/phone.js" in page.text
     assert "<script>" not in page.text
     assert 'capture=' not in page.text

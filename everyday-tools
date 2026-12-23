@@ -8,7 +8,7 @@ if [[ -f /etc/everyday-tools/install-dir ]]; then
 fi
 
 usage() {
-  echo "Usage: everyday-tools update|backup|status" >&2
+  echo "Usage: everyday-tools update|backup|status|auto-update" >&2
   exit 1
 }
 
@@ -32,6 +32,50 @@ case "$command_name" in
   status)
     cd "$install_dir"
     docker compose ps
+    ;;
+  auto-update)
+    if [[ ${EUID} -ne 0 ]]; then
+      echo 'Run with sudo: sudo everyday-tools auto-update on|off' >&2
+      exit 1
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+      echo 'Automatic updates need systemd.' >&2
+      exit 1
+    fi
+    case "${2:-}" in
+      on)
+        cat > /etc/systemd/system/everyday-tools-update.service <<'UNIT'
+[Unit]
+Description=Update Everyday Tools
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/everyday-tools update
+UNIT
+        cat > /etc/systemd/system/everyday-tools-update.timer <<'UNIT'
+[Unit]
+Description=Update Everyday Tools once a day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+        systemctl daemon-reload
+        systemctl enable --now everyday-tools-update.timer
+        echo 'Automatic updates are on. They run once a day and keep a backup.'
+        ;;
+      off)
+        systemctl disable --now everyday-tools-update.timer >/dev/null 2>&1 || true
+        echo 'Automatic updates are off.'
+        ;;
+      *)
+        echo 'Usage: sudo everyday-tools auto-update on|off' >&2
+        exit 1
+        ;;
+    esac
     ;;
   *)
     usage

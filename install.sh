@@ -293,69 +293,8 @@ ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' |
 ip="${ip:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 suffix=""; [[ "$port" == 80 ]] || suffix=":$port"
 
-if [[ -n "$ip" ]]; then
-  # Linux Mint and most desktop systems already run Avahi; only fill in what is missing.
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
-  if ! command -v avahi-publish-address >/dev/null 2>&1 || ! systemctl cat avahi-daemon.service >/dev/null 2>&1; then
-    case "${EVERYDAY_PKG:-apt}" in
-      apt) apt-get install -y avahi-daemon avahi-utils libnss-mdns ;;
-      dnf|yum) "$EVERYDAY_PKG" install -y avahi avahi-tools nss-mdns ;;
-      zypper) zypper --non-interactive install -y avahi ;;
-      pacman) pacman -Sy --noconfirm avahi nss-mdns ;;
-      apk) apk add --no-cache avahi avahi-tools ;;
-    esac
-  fi
-  # Publish the name for the address the machine actually has, and republish if
-  # DHCP hands out a different one, so the name survives reboots and lease changes.
-  cat > /usr/local/bin/everyday-tools-mdns <<'MDNS'
-#!/usr/bin/env bash
-set -uo pipefail
-current_address() {
-  ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1
-}
-address="$(current_address)"
-[[ -n "$address" ]] || exit 1
-name=everyday-tools.local
-avahi-publish-address -R "$name" "$address" &
-publisher=$!
-sleep 1
-if ! kill -0 "$publisher" 2>/dev/null; then
-  name=everyday-tools-2.local
-  avahi-publish-address -R "$name" "$address" &
-  publisher=$!
-fi
-trap 'kill "$publisher" 2>/dev/null || true' EXIT TERM INT
-while kill -0 "$publisher" 2>/dev/null; do
-  sleep 30
-  [[ "$(current_address)" == "$address" ]] || break
-done
-MDNS
-  chmod 0755 /usr/local/bin/everyday-tools-mdns
-  cat > /etc/systemd/system/everyday-tools-mdns.service <<'UNIT'
-[Unit]
-Description=Everyday Tools local network name (everyday-tools.local)
-After=network-online.target avahi-daemon.service
-Wants=network-online.target
-Requires=avahi-daemon.service
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/everyday-tools-mdns
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  systemctl enable --now avahi-daemon
-  systemctl daemon-reload
-  systemctl enable everyday-tools-mdns
-  systemctl restart everyday-tools-mdns
-  fi
+if [[ -n "$ip" && -f "$install_dir/scripts/setup-mdns.sh" ]]; then
+  EVERYDAY_PKG="${EVERYDAY_PKG:-}" bash "$install_dir/scripts/setup-mdns.sh" || true
 fi
 
 # Compose already waited for the containers' own healthchecks; this confirms the
