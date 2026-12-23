@@ -62,13 +62,31 @@ def test_csrf_and_origin(admin_client):
 def test_https_public_url_marks_the_session_cookie_secure(client, monkeypatch):
     authenticate(client)
     monkeypatch.setenv("PUBLIC_URL", "https://files.example.test")
-    response = client.post("/api/login", json={"email": "admin@example.test", "password": "good-test-password"})
+    response = client.post(
+        "/api/login",
+        json={"email": "admin@example.test", "password": "good-test-password"},
+        headers={"Host": "files.example.test"},
+    )
     assert response.status_code == 200
     cookie = response.headers.get("set-cookie", "")
     assert "Secure" in cookie
     assert "HttpOnly" in cookie
     assert "samesite=lax" in cookie.lower()
     assert response.headers.get("strict-transport-security", "").startswith("max-age=")
+
+
+def test_lan_http_login_is_not_forced_secure_by_public_https_url(client, monkeypatch):
+    authenticate(client)
+    monkeypatch.setenv("PUBLIC_URL", "https://files.example.test")
+    response = client.post(
+        "/api/login",
+        json={"email": "admin@example.test", "password": "good-test-password"},
+        headers={"Host": "everyday-tools.local"},
+    )
+    assert response.status_code == 200
+    cookie = response.headers.get("set-cookie", "")
+    assert "Secure" not in cookie
+    assert "strict-transport-security" not in {key.lower() for key in response.headers}
 
 
 def test_login_rate_limit(client):

@@ -92,6 +92,15 @@ def test_phone_link_accepts_one_job_only(admin_client):
     token = created["token"]
     page = admin_client.get("/phone/" + token)
     assert page.status_code == 200
+    expired = admin_client.get("/phone/not-a-real-token")
+    assert expired.status_code == 410
+    assert "Link expired" in expired.text or "Ligação expirada" in expired.text
+    assert "/phone.js" in page.text
+    assert "<script>" not in page.text
+    assert 'capture=' not in page.text
+    script = admin_client.get("/phone.js")
+    assert script.status_code == 200
+    assert "X-Phone-Token" in script.text
     buf = io.BytesIO()
     Image.new("RGB", (8, 8), "blue").save(buf, "PNG")
     response = admin_client.post(
@@ -102,6 +111,33 @@ def test_phone_link_accepts_one_job_only(admin_client):
     assert response.status_code == 200, response.text
     job = admin_client.get("/api/jobs/" + created["id"]).json()
     assert job["files"][0]["uploaded"] is True
+
+
+def test_phone_upload_accepts_a_photo_without_an_extension(admin_client):
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buf, "PNG")
+    link = admin_client.post("/api/jobs/phone").json()
+    response = admin_client.post(
+        "/api/phone/" + link["token"] + "/files",
+        content=buf.getvalue(),
+        headers={"X-Phone-Token": link["token"], "X-Filename": "image", "Content-Type": "application/octet-stream"},
+    )
+    assert response.status_code == 200, response.text
+    job = admin_client.get("/api/jobs/" + link["id"]).json()
+    assert job["files"][0]["name"].endswith(".png")
+
+
+def test_phone_link_uses_the_lan_host_when_the_browser_is_on_localhost(admin_client, monkeypatch):
+    monkeypatch.setenv("LAN_HOST", "everyday-tools.local")
+    link = admin_client.post("/api/jobs/phone", headers={"Host": "127.0.0.1:8087"}).json()
+    assert link["url"].startswith("http://everyday-tools.local:8087/phone/")
+
+
+def test_language_choice_is_saved_on_the_account(admin_client):
+    assert admin_client.put("/api/me/language", json={"language": "en"}).status_code == 200
+    assert admin_client.get("/api/me").json()["language"] == "en"
+    assert admin_client.put("/api/me/language", json={"language": "pt-PT"}).status_code == 200
+    assert admin_client.get("/api/me").json()["language"] == "pt-PT"
 
 
 def test_api_token_is_hashed_and_revocable(admin_client):

@@ -218,8 +218,14 @@ def validate_file(path: Path, ext: str):
                     valid = False
         except Exception:
             valid = False
-    elif ext in {"txt", "csv", "html", "rtf"}:
+    elif ext in {"txt", "csv", "html", "rtf", "md"}:
         valid = b"\x00" not in header and not header.startswith(b"MZ")
+    elif ext == "dxf":
+        valid = header.startswith(b"AutoCAD Binary DXF") or b"SECTION" in header
+    elif ext == "dwg":
+        valid = header.startswith(b"AC10")
+    elif ext == "epub":
+        valid = zipfile.is_zipfile(path)
     else:
         mime = None
         if magic is not None:
@@ -244,14 +250,22 @@ MEDIA_MIME = {
     "flac": {"audio/flac", "audio/x-flac"}, "aac": {"audio/aac", "audio/x-aac"},
     "m4a": {"audio/mp4", "audio/x-m4a", "audio/m4a", "video/mp4"},
     "ogg": {"audio/ogg", "application/ogg"},
+    "opus": {"audio/ogg", "audio/opus", "application/ogg"},
+    "aiff": {"audio/x-aiff", "audio/aiff"},
+    "wma": {"audio/x-ms-wma", "video/x-ms-asf"},
+    "mpeg": {"video/mpeg"}, "mpg": {"video/mpeg"},
+    "ts": {"video/mp2t", "video/mpeg"},
+    "3gp": {"video/3gpp", "video/mp4"},
+    "m4v": {"video/x-m4v", "video/mp4"},
 }
 IMAGE_FORMATS = {
     "jpg": {"JPEG"}, "jpeg": {"JPEG"}, "png": {"PNG"}, "gif": {"GIF"}, "webp": {"WEBP"},
     "bmp": {"BMP"}, "tiff": {"TIFF"}, "avif": {"AVIF"}, "heic": {"HEIF", "HEIC"}, "heif": {"HEIF", "HEIC"},
 }
 MEDIA_SIGNATURES = {"gz": [b"\x1f\x8b"], "7z": [b"7z\xbc\xaf\x27\x1c"], "mp3": [b"ID3", b"\xff"],
-                    "flac": [b"fLaC"], "wav": [b"RIFF"], "ogg": [b"OggS"], "aac": [b"\xff"],
-                    "mkv": [b"\x1aE\xdf\xa3"], "webm": [b"\x1aE\xdf\xa3"], "avi": [b"RIFF"]}
+                    "flac": [b"fLaC"], "wav": [b"RIFF"], "ogg": [b"OggS"], "opus": [b"OggS"], "aac": [b"\xff"],
+                    "mkv": [b"\x1aE\xdf\xa3"], "webm": [b"\x1aE\xdf\xa3"], "avi": [b"RIFF"],
+                    "aiff": [b"FORM"], "mpeg": [b"\x00\x00\x01"], "mpg": [b"\x00\x00\x01"]}
 
 
 def image_format_matches(path: Path, ext: str):
@@ -263,6 +277,23 @@ def image_format_matches(path: Path, ext: str):
             return (im.format or "").upper() in IMAGE_FORMATS.get(ext, set())
     except Exception:
         return False
+
+
+def guess_extension(data: bytes):
+    header = data[:16]
+    if header.startswith(b"%PDF-"):
+        return "pdf"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if header.startswith(b"GIF8"):
+        return "gif"
+    if header.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "webp"
+    if header[4:8] == b"ftyp" and data[8:12] in {b"heic", b"heif", b"mif1", b"msf1"}:
+        return "heic"
+    return ""
 
 
 def media_matches(path: Path, ext: str, header: bytes, mime):

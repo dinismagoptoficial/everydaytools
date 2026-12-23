@@ -84,11 +84,14 @@ const PREVIEWABLE_ORIGINALS = new Set([
 ]);
 
 function App() {
-  const [lang, setLang] = useState<Language>(() =>
+  const [lang, setLangState] = useState<Language>(() =>
     localStorage.getItem("language") === "pt-PT" ? "pt-PT" : "en",
   );
+  function setLang(value: Language) {
+    localStorage.setItem("language", value);
+    setLangState(value);
+  }
   useEffect(() => {
-    localStorage.setItem("language", lang);
     document.documentElement.lang = lang;
   }, [lang]);
   return (
@@ -150,11 +153,13 @@ function Application({
     try {
       const currentStatus = await api<Status>("/status");
       setStatus(currentStatus);
-      setLang(currentStatus.language);
+      const stored = localStorage.getItem("language");
+      if (stored !== "en" && stored !== "pt-PT") setLang(currentStatus.language);
       try {
         const me = await api<User>("/me");
         setCsrf(me.csrf);
-        if (me.language) setLang(me.language);
+        if (stored === "en" || stored === "pt-PT") setLang(stored);
+        else if (me.language) setLang(me.language);
         const [list, recent] = await Promise.all([
           api<Tool[]>("/tools"),
           api<Job[]>("/jobs"),
@@ -447,7 +452,11 @@ function Application({
       className="language"
       aria-label={t("Idioma", "Language")}
       value={lang}
-      onChange={(e) => setLang(e.target.value as Language)}
+      onChange={(e) => {
+        const next = e.target.value as Language;
+        setLang(next);
+        if (user) void api("/me/language", "PUT", { language: next }).catch(() => undefined);
+      }}
     >
       <option value="en">EN</option>
       <option value="pt-PT">PT</option>
@@ -1284,9 +1293,9 @@ function PhoneLink({
         await discard(activeId.current);
       }
       const result = jobId
-        ? await api<{ id: string; path: string }>("/jobs/" + jobId + "/phone-link", "POST")
-        : await api<{ id: string; path: string }>("/jobs/phone", "POST");
-      const address = location.origin + result.path + (lang === "pt-PT" ? "?lang=pt-PT" : "");
+        ? await api<{ id: string; path: string; url?: string }>("/jobs/" + jobId + "/phone-link", "POST")
+        : await api<{ id: string; path: string; url?: string }>("/jobs/phone", "POST");
+      const address = (result.url || location.origin + result.path) + (lang === "pt-PT" ? "?lang=pt-PT" : "");
       if (!jobId) createdHere.current = true;
       activeId.current = result.id;
       setJobIdState(result.id);

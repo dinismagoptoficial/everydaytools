@@ -225,6 +225,7 @@ test("registration and login use separate personal file lists", async ({
 
 test("phone upload is available before a file is chosen", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("combobox", { name: /^(Language|Idioma)$/ }).selectOption("pt-PT");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
   await page.getByLabel(/^Palavra-passe/).fill(password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
@@ -248,7 +249,23 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
     page.getByAltText("Código QR para enviar do telemóvel"),
   ).toBeVisible();
   await expect(page.getByText(/\/phone\//)).toBeVisible();
-  await page.getByRole("button", { name: "Voltar", exact: true }).click();
+  const phoneUrl = await page.locator(".phone-qr .muted").innerText();
+  const phone = await page.context().browser()!.newPage();
+  await phone.goto(phoneUrl);
+  await phone.setInputFiles("#file", {
+    name: "IMG_1234.PNG",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await phone.getByRole("button", { name: "Enviar", exact: true }).click();
+  await expect(phone.getByText("Enviado. Podes voltar ao computador.")).toBeVisible();
+  await phone.close();
+  await expect(page.getByText("IMG_1234.PNG")).toBeVisible({ timeout: 15000 });
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("button", { name: "Início", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();

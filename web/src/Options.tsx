@@ -1,5 +1,5 @@
-import { useEffect, useState, lazy, Suspense } from "react";
-import { ArrowRight, ChevronLeft, File, X } from "lucide-react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
+import { ArrowRight, ChevronLeft, File, Save, X } from "lucide-react";
 import { api, fileSize, type Job, type Tool } from "./api";
 import { useError, useText, useToolCopy } from "./i18n";
 const PdfEditor = lazy(() => import("./PdfEditor"));
@@ -79,6 +79,7 @@ export default function Options({
     </label>
   );
   const editor = selected === "pdf_edit";
+  const saveEditor = useRef<(() => void) | undefined>(undefined);
   const frame = page && !editor;
   return (
     <div
@@ -120,13 +121,25 @@ export default function Options({
                   )}
             </h2>
           </div>
-          <button
-            className="icon-btn"
-            aria-label={t("Fechar", "Close")}
-            onClick={onClose}
-          >
-            <X size={20} />
-          </button>
+          <div className="modal-head-actions">
+            {editor && (
+              <button
+                className="primary compact"
+                disabled={busy}
+                onClick={() => saveEditor.current?.()}
+              >
+                <Save size={16} />
+                {t("Guardar PDF", "Save PDF")}
+              </button>
+            )}
+            <button
+              className="icon-btn"
+              aria-label={t("Fechar", "Close")}
+              onClick={onClose}
+            >
+              <X size={20} />
+            </button>
+          </div>
         </header>
         <div className="file-summary">
           <File size={22} />
@@ -183,7 +196,14 @@ export default function Options({
               </p>
             }
           >
-            <PdfEditor jobId={job.id} onSave={run} busy={busy} />
+            <PdfEditor
+              jobId={job.id}
+              onSave={run}
+              busy={busy}
+              bindSave={(save) => {
+                saveEditor.current = save;
+              }}
+            />
           </Suspense>
         ) : (
           <form

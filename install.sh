@@ -103,6 +103,17 @@ everyday_sync_project() {
     -cf - . | tar -C "$target" -xf -
 }
 
+everyday_detect_packages() {
+  if command -v apt-get >/dev/null 2>&1; then EVERYDAY_PKG=apt
+  elif command -v dnf >/dev/null 2>&1; then EVERYDAY_PKG=dnf
+  elif command -v yum >/dev/null 2>&1; then EVERYDAY_PKG=yum
+  elif command -v zypper >/dev/null 2>&1; then EVERYDAY_PKG=zypper
+  elif command -v pacman >/dev/null 2>&1; then EVERYDAY_PKG=pacman
+  elif command -v apk >/dev/null 2>&1; then EVERYDAY_PKG=apk
+  else return 1
+  fi
+}
+
 [[ -n "${EVERYDAY_INSTALL_LIB_ONLY:-}" ]] && return 0
 
 # --- Installation -----------------------------------------------------------
@@ -112,15 +123,19 @@ if [[ ${EUID} -ne 0 ]]; then
 fi
 
 if ! everyday_detect_platform /etc/os-release; then
+  EVERYDAY_OS_NAME="$(everyday_os_value PRETTY_NAME /etc/os-release || true)"
+  EVERYDAY_OS_NAME="${EVERYDAY_OS_NAME:-unknown}"
+fi
+if ! everyday_detect_packages; then
   echo "Unsupported system: ${EVERYDAY_OS_NAME:-unknown}." >&2
-  echo 'This installer supports Ubuntu, Debian, Linux Mint, LMDE and other distributions in the same family.' >&2
-  echo 'On other systems, install Docker Compose and run: docker compose up -d' >&2
+  echo 'Need apt, dnf, yum, zypper, pacman or apk, plus Docker Compose.' >&2
   exit 1
 fi
-echo "System: ${EVERYDAY_OS_NAME} (base ${EVERYDAY_FAMILY}${EVERYDAY_DOCKER_SUITE:+ ${EVERYDAY_DOCKER_SUITE}})"
+echo "System: ${EVERYDAY_OS_NAME:-unknown} (${EVERYDAY_PKG})"
 
-case "$(dpkg --print-architecture)" in
-  amd64|arm64) ;;
+arch="$(uname -m)"
+case "$arch" in
+  x86_64|amd64|aarch64|arm64) ;;
   *) echo 'Unsupported architecture. Everyday Tools needs amd64 or arm64.' >&2; exit 1 ;;
 esac
 
@@ -135,35 +150,56 @@ need_compose=0
 command -v docker >/dev/null 2>&1 || need_engine=1
 docker compose version >/dev/null 2>&1 || need_compose=1
 if (( need_engine || need_compose )); then
-  if [[ -z "$EVERYDAY_DOCKER_SUITE" ]]; then
-    echo 'Could not determine this distribution’s base version for installing Docker.' >&2
-    echo 'Install Docker Engine and the Compose plugin manually, then run this script again.' >&2
-    exit 1
-  fi
-  apt-get update
-  apt-get install -y ca-certificates curl gnupg git
-  install -m 0755 -d /etc/apt/keyrings
-  curl -fsSL "https://download.docker.com/linux/${EVERYDAY_FAMILY}/gpg" -o /etc/apt/keyrings/docker.asc
-  chmod a+r /etc/apt/keyrings/docker.asc
-  if ! everyday_docker_repository_exists; then
-    everyday_docker_source_line "$(dpkg --print-architecture)" "$EVERYDAY_FAMILY" "$EVERYDAY_DOCKER_SUITE" \
-      > /etc/apt/sources.list.d/everyday-docker.list
-  fi
-  apt-get update
-  if (( need_engine )); then
-    apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-  else
-    # Docker came from elsewhere, such as the distribution's docker.io package;
-    # only the Compose plugin is missing.
-    apt-get install -y docker-compose-plugin
-  fi
+  case "$EVERYDAY_PKG" in
+    apt)
+      if [[ -z "$EVERYDAY_DOCKER_SUITE" || -z "$EVERYDAY_FAMILY" ]]; then
+        echo 'Could not determine this distribution’s base version for installing Docker.' >&2
+        echo 'Install Docker Engine and the Compose plugin manually, then run this script again.' >&2
+        exit 1
+      fi
+      apt-get update
+      apt-get install -y ca-certificates curl gnupg git
+      install -m 0755 -d /etc/apt/keyrings
+      curl -fsSL "https://download.docker.com/linux/${EVERYDAY_FAMILY}/gpg" -o /etc/apt/keyrings/docker.asc
+      chmod a+r /etc/apt/keyrings/docker.asc
+      if ! everyday_docker_repository_exists; then
+        everyday_docker_source_line "$(dpkg --print-architecture)" "$EVERYDAY_FAMILY" "$EVERYDAY_DOCKER_SUITE" \
+          > /etc/apt/sources.list.d/everyday-docker.list
+      fi
+      apt-get update
+      if (( need_engine )); then
+        apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+      else
+        apt-get install -y docker-compose-plugin
+      fi
+      ;;
+    dnf|yum)
+      "$EVERYDAY_PKG" install -y docker docker-compose-plugin || "$EVERYDAY_PKG" install -y moby-engine docker-compose
+      ;;
+    zypper)
+      zypper --non-interactive install -y docker docker-compose
+      ;;
+    pacman)
+      pacman -Sy --noconfirm docker docker-compose
+      ;;
+    apk)
+      apk add --no-cache docker docker-cli-compose
+      ;;
+  esac
 fi
 # Containers carry FFmpeg, LibreOffice, OCR and the background-removal model, so
 # nothing else is installed on this machine.
 if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
   systemctl enable --now docker
+elif command -v rc-update >/dev/null 2>&1; then
+  rc-update add docker default >/dev/null 2>&1 || true
+  rc-service docker start >/dev/null 2>&1 || service docker start || true
 elif ! docker info >/dev/null 2>&1; then
-  echo 'Docker is installed but not running, and systemd is not available to start it.' >&2
+  echo 'Docker is installed but not running, and this system has no service manager the installer can use.' >&2
+  exit 1
+fi
+if ! docker info >/dev/null 2>&1; then
+  echo 'Docker is installed but not running.' >&2
   exit 1
 fi
 
@@ -235,6 +271,9 @@ done
 cd "$install_dir"
 if [[ ! -f .env ]]; then cp .env.example .env; chmod 600 .env; fi
 chmod 600 .env
+if ! grep -q '^LAN_HOST=' .env; then
+  printf '\nLAN_HOST=everyday-tools.local\n' >> .env
+fi
 
 if ! docker compose up -d --build --wait --wait-timeout 300; then
   echo >&2
@@ -254,56 +293,8 @@ ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' |
 ip="${ip:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
 suffix=""; [[ "$port" == 80 ]] || suffix=":$port"
 
-if [[ -n "$ip" ]]; then
-  # Linux Mint and most desktop systems already run Avahi; only fill in what is missing.
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running >/dev/null 2>&1; then
-  if ! command -v avahi-publish-address >/dev/null 2>&1 || ! systemctl cat avahi-daemon.service >/dev/null 2>&1; then
-    apt-get install -y avahi-daemon avahi-utils libnss-mdns
-  fi
-  # Publish the name for the address the machine actually has, and republish if
-  # DHCP hands out a different one, so the name survives reboots and lease changes.
-  cat > /usr/local/bin/everyday-tools-mdns <<'MDNS'
-#!/usr/bin/env bash
-set -uo pipefail
-current_address() {
-  ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1
-}
-address="$(current_address)"
-[[ -n "$address" ]] || exit 1
-avahi-publish-address -R everyday-tools.local "$address" &
-publisher=$!
-trap 'kill "$publisher" 2>/dev/null || true' EXIT TERM INT
-while kill -0 "$publisher" 2>/dev/null; do
-  sleep 30
-  [[ "$(current_address)" == "$address" ]] || break
-done
-MDNS
-  chmod 0755 /usr/local/bin/everyday-tools-mdns
-  cat > /etc/systemd/system/everyday-tools-mdns.service <<'UNIT'
-[Unit]
-Description=Everyday Tools local network name (everyday-tools.local)
-After=network-online.target avahi-daemon.service
-Wants=network-online.target
-Requires=avahi-daemon.service
-
-[Service]
-Type=simple
-ExecStart=/usr/local/bin/everyday-tools-mdns
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-  systemctl enable --now avahi-daemon
-  systemctl daemon-reload
-  systemctl enable everyday-tools-mdns
-  systemctl restart everyday-tools-mdns
-  fi
+if [[ -n "$ip" && -f "$install_dir/scripts/setup-mdns.sh" ]]; then
+  EVERYDAY_PKG="${EVERYDAY_PKG:-}" bash "$install_dir/scripts/setup-mdns.sh" || true
 fi
 
 # Compose already waited for the containers' own healthchecks; this confirms the

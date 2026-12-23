@@ -125,8 +125,14 @@ def admin(request: Request):
 
 
 def cookie_secure(request):
+    if config.COOKIE_SECURE or request.url.scheme == "https":
+        return True
     public = os.getenv("PUBLIC_URL", "")
-    return config.COOKIE_SECURE or request.url.scheme == "https" or public.startswith("https://")
+    if not public.startswith("https://"):
+        return False
+    from urllib.parse import urlparse
+    host = (request.headers.get("host") or "").split(":")[0].strip("[]").lower()
+    return host == (urlparse(public).hostname or "").lower()
 
 
 def new_session(db, response, user_id, request):

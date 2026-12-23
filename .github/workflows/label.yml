@@ -1,0 +1,36 @@
+name: label
+on:
+  issues:
+    types: [opened]
+  pull_request:
+    types: [opened]
+permissions:
+  issues: write
+  pull-requests: write
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.issue.title || github.event.pull_request.title }}
+          BODY: ${{ github.event.issue.body || github.event.pull_request.body }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          gh label create stale --color c5c5c5 2>/dev/null || true
+          gh label create needs-info --color fbca04 2>/dev/null || true
+          gh label create security --color b60205 2>/dev/null || true
+          labels=""
+          text="$(printf '%s\n%s' "$TITLE" "$BODY" | tr '[:upper:]' '[:lower:]')"
+          case "$text" in
+            *security*|*vulnerab*|*cve-*) labels="security" ;;
+            *bug*|*broken*|*error*) labels="bug" ;;
+            *feature*|*request*) labels="enhancement" ;;
+          esac
+          if [ "${#BODY}" -lt 20 ]; then
+            labels="${labels:+$labels,}needs-info"
+          fi
+          if [ -n "$labels" ]; then
+            gh issue edit "$NUMBER" --add-label "$labels" || gh pr edit "$NUMBER" --add-label "$labels"
+          fi

@@ -9,4 +9,11 @@ backups
 **/__pycache__
 test-results
 playwright-report
+.github
+README.md
+README.en.md
+README.pt.md
+CHANGELOG.md
+CONTRIBUTING.md
+SECURITY.md
 

@@ -150,6 +150,19 @@ def test_unrelated_distributions_are_refused(release):
     assert detect(release("fedora-40")) == "UNSUPPORTED"
 
 
+def test_package_manager_detection_covers_common_servers(tmp_path):
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    stub(binaries, "dnf", "exit 0\n")
+    result = subprocess.run(
+        [BASH, "-c", f"source '{INSTALLER.as_posix()}' && everyday_detect_packages && printf '%s' \"$EVERYDAY_PKG\""],
+        env={"PATH": binaries.as_posix(), "EVERYDAY_INSTALL_LIB_ONLY": "1"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0
+    assert result.stdout == "dnf"
+
+
 def test_missing_os_release_is_refused(tmp_path):
     assert detect((tmp_path / "absent").as_posix()) == "UNSUPPORTED"
 
@@ -279,7 +292,7 @@ def test_runtime_image_makes_application_code_readable():
 
 def extract_mdns_helper():
     """The publisher script install.sh writes to /usr/local/bin/everyday-tools-mdns."""
-    body = INSTALLER.read_text(encoding="utf-8")
+    body = (ROOT / "scripts" / "setup-mdns.sh").read_text(encoding="utf-8")
     start = body.index("<<'MDNS'\n") + len("<<'MDNS'\n")
     return body[start:body.index("\nMDNS\n", start)] + "\n"
 
@@ -292,8 +305,8 @@ def stub(directory, name, script):
 
 
 @pytest.mark.parametrize("route", [
-    "1.1.1.1 via 192.168.1.1 dev enp3s0 src 192.168.1.50 uid 1000 \n    cache \n",
-    "1.1.1.1 dev wlp2s0 src 192.168.1.50 uid 1000 \n    cache \n",
+    "1.1.1.1 via 192.0.2.1 dev enp3s0 src 192.0.2.50 uid 1000 \n    cache \n",
+    "1.1.1.1 dev wlp2s0 src 192.0.2.50 uid 1000 \n    cache \n",
 ])
 def test_mdns_helper_publishes_the_current_address(tmp_path, route):
     binaries = tmp_path / "bin"
@@ -309,7 +322,7 @@ def test_mdns_helper_publishes_the_current_address(tmp_path, route):
     subprocess.run([BASH, "-c", f"timeout 5 '{helper.as_posix()}' || true"], env=environment,
                    capture_output=True, text=True, timeout=60)
     assert log.exists(), "the helper never called avahi-publish-address"
-    assert log.read_text(encoding="utf-8").strip() == "-R everyday-tools.local 192.168.1.50"
+    assert log.read_text(encoding="utf-8").strip() == "-R everyday-tools.local 192.0.2.50"
 
 
 def test_mdns_helper_stops_when_no_address_is_available(tmp_path):
@@ -332,9 +345,13 @@ def test_mdns_helper_stops_when_no_address_is_available(tmp_path):
 
 def test_mdns_unit_starts_on_boot_and_recovers():
     body = INSTALLER.read_text(encoding="utf-8")
-    assert "WantedBy=multi-user.target" in body, "the name must be published again after a reboot"
-    assert "Restart=always" in body
-    assert "systemctl enable everyday-tools-mdns" in body
+    setup = (ROOT / "scripts" / "setup-mdns.sh").read_text(encoding="utf-8")
+    update = (ROOT / "update.sh").read_text(encoding="utf-8")
+    assert "WantedBy=multi-user.target" in setup, "the name must be published again after a reboot"
+    assert "Restart=always" in setup
+    assert "systemctl enable everyday-tools-mdns" in setup
+    assert "setup-mdns.sh" in update
+    assert "setup-mdns.sh" in body
     assert "systemctl enable --now docker" in body, "containers must come back after a reboot"
 
 
