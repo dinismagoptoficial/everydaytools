@@ -47,7 +47,7 @@ def test_text_redaction_removes_glyphs_without_an_image(tmp_path):
     assert len(PdfReader(dest).pages[0].images) == 0
 
 
-def test_picture_page_redaction_still_becomes_an_image(admin_client):
+def test_picture_page_redaction_keeps_the_picture_and_the_rest_of_the_text(admin_client):
     from PIL import Image
     image = io.BytesIO()
     Image.new("RGB", (120, 80), "white").save(image, "PNG")
@@ -57,15 +57,34 @@ def test_picture_page_redaction_still_becomes_an_image(admin_client):
     scan.write_bytes(image.getvalue())
     page.drawImage(str(scan), 40, 700, 120, 80)
     page.drawString(40, 640, "Secret under the picture")
+    page.drawString(40, 600, "Keep this line")
     page.save()
     jid = upload(admin_client, buf.getvalue(), "scan.pdf")
     admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_edit", "options": {"annotations": [
-        {"page": 1, "type": "redact", "x": 0, "y": 0, "w": 1, "h": 0.4},
+        {"page": 1, "type": "redact", "x": 0, "y": 0.22, "w": 1, "h": 0.05},
     ]}})
     folder = finish(jid)
     edited = PdfReader(next((folder / "output").glob("*.pdf")))
-    assert "Secret under the picture" not in (edited.pages[0].extract_text() or "")
+    text = edited.pages[0].extract_text() or ""
+    assert "Secret under the picture" not in text
+    assert "Keep this line" in text
     assert len(edited.pages[0].images) == 1
+
+
+def test_find_replace_matches_text_split_across_runs(tmp_path):
+    from app.pdf_text import replace_all
+    source = tmp_path / "split.pdf"
+    dest = tmp_path / "joined.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Fam")
+    page.drawString(62, 750, "ily copy")
+    page.save()
+    source.write_bytes(buf.getvalue())
+    replace_all(source, dest, "Family", "Shared")
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "Shared" in text
+    assert "Family" not in text
 
 
 def test_find_replace_rewrites_every_page(tmp_path):

@@ -286,10 +286,12 @@ export default function PdfEditor({
     };
   }, [doc, page, dimensions.w, dimensions.h]);
   useEffect(() => {
-    const replacements = marks.filter(
-      (mark) => mark.page === page && mark.type === "replace" && mark.original,
+    const previewable = marks.filter(
+      (mark) =>
+        mark.page === page &&
+        ((mark.type === "replace" && mark.original) || mark.type === "redact"),
     );
-    if (!replacements.length || page < 1) {
+    if (!previewable.length || page < 1) {
       setLive("");
       return;
     }
@@ -465,6 +467,7 @@ export default function PdfEditor({
     const center = spread(group.map((item) => item.x + item.w / 2));
     if (right < 8 && left > 8) return "right";
     if (center < 8 && left > 8) return "center";
+    if (left < 8 && right < 8 && group.length > 2) return "justify";
     return "left";
   }
   function paragraphOf(run: Run) {
@@ -1638,8 +1641,8 @@ export default function PdfEditor({
       {marks.some((m) => m.type === "redact") && (
         <p className="notice">
           {t(
-            "O texto ocultado é removido do PDF. Se a página tiver imagens, essa página é convertida em imagem. Revê o resultado antes de o partilhares.",
-            "Redacted text is removed from the PDF. If the page contains pictures, that page is converted to an image. Review the result before sharing.",
+            "O texto ocultado é removido do PDF. Revê o resultado antes de o partilhares.",
+            "Redacted text is removed from the PDF. Review the result before sharing.",
           )}
         </p>
       )}

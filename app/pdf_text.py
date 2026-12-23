@@ -315,15 +315,6 @@ def _wrap(text, face, size, width):
     return lines
 
 
-def _has_picture(page):
-    resources = page.get("/Resources", {})
-    objects = resources.get("/XObject", {}) if resources is not None else {}
-    for item in objects.values():
-        if str(item.get("/Subtype", "")) in {"/Image", "/Form"}:
-            return True
-    return False
-
-
 def redact_text(source, destination, boxes, password=""):
     pdf = pikepdf.open(source, password=password or "")
     handled = set()
@@ -334,7 +325,7 @@ def redact_text(source, destination, boxes, password=""):
         if page_number < 1 or page_number > len(pdf.pages):
             raise ValueError("invalid_option")
         page = pdf.pages[page_number - 1]
-        if _has_picture(page) or page.get("/Annots") or int(page.get("/Rotate", 0) or 0) % 360:
+        if int(page.get("/Rotate", 0) or 0) % 360:
             continue
         crop = [float(value) for value in page.cropbox]
         left, bottom, right, top = crop
@@ -374,6 +365,16 @@ def redact_text(source, destination, boxes, password=""):
     return handled
 
 
+def _line_groups(shows):
+    groups = []
+    for show in shows:
+        if groups and abs(groups[-1][-1]["y"] - show["y"]) <= max(groups[-1][-1]["size"], show["size"]) * 0.35 and show["x"] + 1 >= groups[-1][-1]["x"]:
+            groups[-1].append(show)
+        else:
+            groups.append([show])
+    return groups
+
+
 def replace_all(source, destination, find, replacement, password=""):
     if not find or len(find) > 200 or len(replacement) > 1000:
         raise ValueError("invalid_option")
@@ -381,17 +382,58 @@ def replace_all(source, destination, find, replacement, password=""):
     overlays = {}
     for page_number, page in enumerate(pdf.pages, start=1):
         instructions, shows = _shows(page)
-        changed = [show for show in shows if find in show["text"]]
-        if not changed:
+        planned = {}
+        for line in _line_groups(shows):
+            joined = "".join(show["text"] for show in line)
+            if find not in joined:
+                continue
+            offsets = []
+            cursor = 0
+            for show in line:
+                offsets.append((cursor, cursor + len(show["text"]), show))
+                cursor += len(show["text"])
+            start = 0
+            pieces = {show["index"]: show["text"] for show in line}
+            while True:
+                at = joined.find(find, start)
+                if at < 0:
+                    break
+                end = at + len(find)
+                involved = [show for left, right, show in offsets if left < end and right > at]
+                if len(involved) == 1:
+                    show = involved[0]
+                    pieces[show["index"]] = pieces[show["index"]].replace(find, replacement, 1)
+                else:
+                    first, last = involved[0], involved[-1]
+                    prefix = first["text"][: max(0, at - next(left for left, _, show in offsets if show is first))]
+                    suffix_at = end - next(left for left, _, show in offsets if show is last)
+                    suffix = last["text"][max(0, suffix_at) :]
+                    pieces[first["index"]] = prefix + replacement
+                    for show in involved[1:-1]:
+                        pieces[show["index"]] = ""
+                    if last is not first:
+                        pieces[last["index"]] = suffix
+                    joined = "".join(pieces[show["index"]] for show in line)
+                    offsets = []
+                    cursor = 0
+                    for show in line:
+                        offsets.append((cursor, cursor + len(pieces[show["index"]]), show))
+                        cursor += len(pieces[show["index"]])
+                    start = at + len(replacement)
+                    continue
+                start = at + len(find)
+            for show in line:
+                if pieces[show["index"]] != show["text"]:
+                    planned[show["index"]] = (show, pieces[show["index"]])
+        if not planned:
             continue
         rewritten = []
-        drop = {show["index"]: show for show in changed}
         for index, (operands, operator) in enumerate(instructions):
-            show = drop.get(index)
-            if show is None:
+            item = planned.get(index)
+            if item is None:
                 rewritten.append((operands, operator))
                 continue
-            new_text = show["text"].replace(find, replacement)
+            show, new_text = item
             encoded = show["font"].encode(new_text) if new_text else b""
             if encoded is not None:
                 rewritten.append(([pikepdf.String(encoded)], pikepdf.Operator("Tj")))
@@ -539,7 +581,7 @@ def rewrite_text(source, destination, edits, password=""):
                 "color": color,
                 "font": font,
                 "leading": float(edit.get("leading") or size * 1.2),
-                "align": edit.get("align") if edit.get("align") in {"left", "center", "right"} else "left",
+                "align": edit.get("align") if edit.get("align") in {"left", "center", "right", "justify"} else "left",
                 "wrap": bool(edit.get("wrap")),
             })
     if overlays:
@@ -569,7 +611,17 @@ def _paint(pdf, overlays):
                     x += max(0, (item["w"] - line_width) / 2)
                 elif item["align"] == "right":
                     x += max(0, item["w"] - line_width)
-                c.drawString(x, y, line)
+                if item["align"] == "justify" and line != lines[-1] and " " in line:
+                    words = line.split()
+                    extra = max(0, item["w"] - line_width)
+                    gap = extra / (len(words) - 1)
+                    cursor = item["x"]
+                    space = pdfmetrics.stringWidth(" ", face, item["size"])
+                    for word in words:
+                        c.drawString(cursor, y, word)
+                        cursor += pdfmetrics.stringWidth(word, face, item["size"]) + space + gap
+                else:
+                    c.drawString(x, y, line)
                 y -= item["leading"]
         c.save()
         overlay = pikepdf.open(io.BytesIO(buf.getvalue()))

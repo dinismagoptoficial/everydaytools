@@ -379,15 +379,40 @@ def annotation_rect(a, width, height):
     return x, y, w, h
 
 
-def editor_font():
+def editor_font(family="sans"):
     from reportlab.pdfbase import pdfmetrics
     from reportlab.pdfbase.ttfonts import TTFont
-    path = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
-    if path.is_file():
-        if "EverydaySans" not in pdfmetrics.getRegisteredFontNames():
-            pdfmetrics.registerFont(TTFont("EverydaySans", str(path)))
-        return "EverydaySans"
+    files = {
+        "sans": [
+            Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
+            Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        ],
+        "serif": [Path("/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf")],
+        "mono": [Path("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf")],
+    }
+    name = {"sans": "EverydaySans", "serif": "EverydaySerif", "mono": "EverydayMono"}[family if family in files else "sans"]
+    if name in pdfmetrics.getRegisteredFontNames():
+        return name
+    for path in files.get(family, files["sans"]):
+        if path.is_file():
+            pdfmetrics.registerFont(TTFont(name, str(path)))
+            return name
     return "Helvetica"
+
+
+def page_font_family(path, page_index, password=""):
+    try:
+        import pikepdf
+        from .pdf_text import _fonts
+        pdf = pikepdf.open(path, password=password or "")
+        fonts = _fonts(pdf.pages[page_index].get("/Resources"))
+        families = [font.family for font in fonts.values()]
+        pdf.close()
+    except Exception:
+        return "sans"
+    if not families:
+        return "sans"
+    return max(("sans", "serif", "mono"), key=families.count)
 
 
 def edit_pdf(reader, path, output, options):
@@ -471,6 +496,8 @@ def edit_pdf(reader, path, output, options):
             page.mediabox.upper_right = page.cropbox.upper_right = (width, height)
         page_key = -int(idx[1:]) if blank else idx + 1
         items = [a for a in annotations if a.get("page") == page_key]
+        if not blank:
+            face = editor_font(page_font_family(path, idx, str(options.get("password", ""))))
         flattened = [a for a in items if a.get("type") == "redact"]
         if blank and flattened:
             buf = io.BytesIO()
