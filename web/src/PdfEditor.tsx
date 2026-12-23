@@ -1707,7 +1707,7 @@ export default function PdfEditor({
           />
         </label>
       </div>
-      <div className="editor-properties">
+      <div className="editor-properties editor-stamps">
         <label>
           {t("Cabeçalho", "Header")}
           <input value={header} maxLength={120} onChange={(e) => setHeader(e.target.value)} />
