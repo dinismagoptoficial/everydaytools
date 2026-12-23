@@ -3742,6 +3742,7 @@ select {
   .editor-modal:has(.pdf-editor.wide) {
     width: 100%;
     height: 100dvh;
+    overflow: auto;
     padding: max(10px, env(safe-area-inset-top)) 10px
       max(10px, env(safe-area-inset-bottom));
     border: 0;
@@ -3754,10 +3755,12 @@ select {
   .editor-modal:has(.pdf-editor.wide) > .file-summary {
     display: none;
   }
-  .editor-workspace {
+  .editor-workspace,
+  .pdf-editor.wide .editor-workspace {
     flex-direction: column;
     height: auto;
-    min-height: 0;
+    min-height: 48vh;
+    flex: none;
   }
   .page-list {
     display: flex;
@@ -3793,7 +3796,7 @@ select {
     margin: 0;
   }
   .paper-scroller {
-    min-height: 0;
+    min-height: 42vh;
     padding: 10px;
   }
   .pdf-editor.wide .editor-tools {
