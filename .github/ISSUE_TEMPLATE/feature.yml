@@ -1,0 +1,9 @@
+name: Feature
+description: Suggest a change
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you want
+    validations:
+      required: true

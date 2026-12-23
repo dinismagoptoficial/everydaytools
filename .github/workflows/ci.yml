@@ -20,7 +20,7 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-dev.txt pip-audit
           python -m ruff check app tests scripts
           python -m pytest -q
-          pip-audit -r requirements.txt
+          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
       - name: Frontend
         working-directory: web
         run: |

@@ -1,0 +1,50 @@
+name: everyday-tools
+x-common: &common
+  image: ghcr.io/dinismagoptoficial/everydaytools:latest
+  restart: unless-stopped
+  volumes:
+    - /volume1/docker/everyday-tools/data:/data
+  read_only: true
+  tmpfs:
+    - /tmp:size=128m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  environment:
+    DATA_DIR: /data
+    MODELS_DIR: /data/models
+    FILE_RETENTION_MINUTES: 60
+    MAX_UPLOAD_SIZE: 256
+    COOKIE_SECURE: "false"
+    LAN_HOST: ""
+services:
+  init:
+    <<: *common
+    user: "0:0"
+    cap_drop: []
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    restart: "no"
+    network_mode: none
+    command: ["python", "scripts/init_data.py"]
+  web:
+    <<: *common
+    ports:
+      - "8080:8000"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+  worker:
+    <<: *common
+    tmpfs:
+      - /tmp:size=512m,mode=1777
+    command: ["python", "-m", "app.worker"]
+    network_mode: none
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    mem_limit: 3g

@@ -1,10 +1,8 @@
 # Everyday Tools
 
-Converte PDFs, documentos, imagens, vídeo e áudio no teu servidor. Os ficheiros ficam na tua rede e são apagados ao fim de uma hora.
+Ferramentas para PDF, Office, imagens, vídeo e áudio no teu servidor. Os ficheiros ficam na tua rede e são apagados ao fim de uma hora.
 
-Criado por [Dinis Mago](https://github.com/dinismagoptoficial). Licença MIT.
-
-[English](README.md) · [Operação](docs/operations.md)
+[English](README.md)
 
 ## Instalar
 
@@ -12,7 +10,7 @@ Criado por [Dinis Mago](https://github.com/dinismagoptoficial). Licença MIT.
 curl -fsSL https://raw.githubusercontent.com/dinismagoptoficial/everydaytools/main/install.sh | sudo bash
 ```
 
-Abre `http://IP-DO-SERVIDOR` e cria a conta de administrador.
+Abre `http://everyday-tools.local` ou o IP do servidor e cria a conta de administrador.
 
 ## Atualizar
 
@@ -20,4 +18,6 @@ Abre `http://IP-DO-SERVIDOR` e cria a conta de administrador.
 sudo everyday-tools update
 ```
 
-O comando faz backup, atualiza, verifica a saúde e repõe a versão anterior se a verificação falhar. Contas, volume e `.env` ficam como estão.
+## Licença
+
+MIT. Criado por [Dinis Mago](https://github.com/dinismagoptoficial).

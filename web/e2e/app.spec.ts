@@ -225,6 +225,7 @@ test("registration and login use separate personal file lists", async ({
 
 test("phone upload is available before a file is chosen", async ({ page }) => {
   await page.goto("/");
+  await page.getByRole("combobox", { name: /^(Language|Idioma)$/ }).selectOption("pt-PT");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
   await page.getByLabel(/^Palavra-passe/).fill(password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
@@ -263,7 +264,8 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
   await expect(phone.getByText("Enviado. Podes voltar ao computador.")).toBeVisible();
   await phone.close();
   await expect(page.getByText("IMG_1234.PNG")).toBeVisible({ timeout: 15000 });
-  await page.getByRole("button", { name: "Voltar", exact: true }).click();
+  await page.getByRole("button", { name: "Fechar", exact: true }).click();
+  await page.getByRole("button", { name: "Início", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();

@@ -150,6 +150,19 @@ def test_unrelated_distributions_are_refused(release):
     assert detect(release("fedora-40")) == "UNSUPPORTED"
 
 
+def test_package_manager_detection_covers_common_servers(tmp_path):
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    stub(binaries, "dnf", "exit 0\n")
+    result = subprocess.run(
+        [BASH, "-c", f"source '{INSTALLER.as_posix()}' && everyday_detect_packages && printf '%s' \"$EVERYDAY_PKG\""],
+        env={"PATH": binaries.as_posix(), "EVERYDAY_INSTALL_LIB_ONLY": "1"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 0
+    assert result.stdout == "dnf"
+
+
 def test_missing_os_release_is_refused(tmp_path):
     assert detect((tmp_path / "absent").as_posix()) == "UNSUPPORTED"
 

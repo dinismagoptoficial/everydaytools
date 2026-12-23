@@ -1,33 +1,45 @@
 # Everyday Tools
 
-Convert PDFs, documents, images, video and audio on your own server. Files stay on your network and are deleted after an hour.
+Self-hosted tools for PDFs, Office files, images, video and audio. Files stay on your machine and are deleted after an hour.
 
-Created by [Dinis Mago](https://github.com/dinismagoptoficial). MIT license.
+[Português](README.pt.md)
 
-[Português](README.pt.md) · [Operations](docs/operations.md) · [Security](docs/security.md) · [Tests](docs/testing.md)
+![CI](https://github.com/dinismagoptoficial/everydaytools/actions/workflows/ci.yml/badge.svg)
 
 ## Install
 
-On Ubuntu, Debian, Linux Mint or LMDE:
+On a Linux server with apt, dnf, yum, zypper, pacman or apk:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dinismagoptoficial/everydaytools/main/install.sh | sudo bash
 ```
 
-Open `http://SERVER-IP` and create the administrator account. There is no default password.
+The installer adds Docker if it is missing, starts the app, and prints the URL. Open `http://everyday-tools.local` or the server IP and create the administrator account. There is no default password.
+
+If `.local` does not resolve on your network, use the IP address.
 
 ## Update
-
-From anywhere on the server:
 
 ```bash
 sudo everyday-tools update
 ```
 
-That command takes a backup, pulls the new code, rebuilds, checks health, and restores the previous version if the check fails. Accounts, the data volume and `.env` are left alone.
+That backs up first, keeps the data volume, `secret.key` and accounts, and rolls back if the health check fails.
 
-If the helper is not installed yet, run the install command again. It updates an existing install the same way.
+## Data
 
-## What it does
+The app lives in `/opt/everyday-tools`. Accounts and settings are in the Docker volume `everyday-tools_everyday-data`. Backups go to `/opt/everyday-tools/backups`.
 
-PDF, Office, images, video, audio and archives. Phone upload by QR code, recipes, metadata cleanup, scanning and personal-data redaction all run on the server. Details are in [docs/operations.md](docs/operations.md).
+```bash
+sudo everyday-tools backup
+```
+
+## Synology
+
+Create the folders `/volume1/docker/everyday-tools/data`. In Container Manager open Project, create a project, and paste `compose.synology.yaml`. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
+
+To update, change the image tag in the project or pull `ghcr.io/dinismagoptoficial/everydaytools:latest` and recreate the containers. The data folder stays put.
+
+## License
+
+MIT. Created by [Dinis Mago](https://github.com/dinismagoptoficial).

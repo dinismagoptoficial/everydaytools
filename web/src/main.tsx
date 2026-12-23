@@ -84,11 +84,14 @@ const PREVIEWABLE_ORIGINALS = new Set([
 ]);
 
 function App() {
-  const [lang, setLang] = useState<Language>(() =>
+  const [lang, setLangState] = useState<Language>(() =>
     localStorage.getItem("language") === "pt-PT" ? "pt-PT" : "en",
   );
+  function setLang(value: Language) {
+    localStorage.setItem("language", value);
+    setLangState(value);
+  }
   useEffect(() => {
-    localStorage.setItem("language", lang);
     document.documentElement.lang = lang;
   }, [lang]);
   return (
@@ -155,7 +158,8 @@ function Application({
       try {
         const me = await api<User>("/me");
         setCsrf(me.csrf);
-        if (stored !== "en" && stored !== "pt-PT" && me.language) setLang(me.language);
+        if (stored === "en" || stored === "pt-PT") setLang(stored);
+        else if (me.language) setLang(me.language);
         const [list, recent] = await Promise.all([
           api<Tool[]>("/tools"),
           api<Job[]>("/jobs"),
