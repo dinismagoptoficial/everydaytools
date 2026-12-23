@@ -265,6 +265,23 @@ def image_format_matches(path: Path, ext: str):
         return False
 
 
+def guess_extension(data: bytes):
+    header = data[:16]
+    if header.startswith(b"%PDF-"):
+        return "pdf"
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if header.startswith(b"GIF8"):
+        return "gif"
+    if header.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return "webp"
+    if header[4:8] == b"ftyp" and data[8:12] in {b"heic", b"heif", b"mif1", b"msf1"}:
+        return "heic"
+    return ""
+
+
 def media_matches(path: Path, ext: str, header: bytes, mime):
     if mime is not None:
         if ext in MEDIA_MIME:

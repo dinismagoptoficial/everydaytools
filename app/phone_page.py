@@ -1,3 +1,6 @@
+from html import escape
+
+
 def page(language="en"):
     pt = language == "pt-PT"
     title = "Enviar para o Everyday Tools" if pt else "Send to Everyday Tools"
@@ -14,7 +17,7 @@ def page(language="en"):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{title}</title>
+<title>{escape(title)}</title>
 <style>
 body{{margin:0;font:16px/1.45 Inter,system-ui,sans-serif;color:#1c1c1e;background:#fff}}
 main{{max-width:420px;margin:0 auto;padding:24px 18px 40px}}
@@ -25,35 +28,14 @@ button{{display:block;width:100%;min-height:48px;margin-top:12px;border:0;backgr
 #status{{margin-top:16px}}
 </style>
 </head>
-<body>
+<body data-empty="{escape(empty)}" data-sending="{escape(sending)}" data-expired="{escape(expired)}" data-failed="{escape(failed)}" data-done="{escape(done)}">
 <main>
-<h1>{heading}</h1>
-<input id="file" type="file" accept="image/*,.pdf,.heic,.jpg,.jpeg,.png" capture="environment" multiple>
-<button id="send" type="button">{send}</button>
+<h1>{escape(heading)}</h1>
+<input id="file" type="file" accept="image/*,.pdf,.heic,.heif,.jpg,.jpeg,.png,.webp,.gif" multiple>
+<button id="send" type="button">{escape(send)}</button>
 <p id="status" role="status"></p>
 </main>
-<script>
-const token = location.pathname.split("/").pop();
-const status = document.getElementById("status");
-document.getElementById("send").onclick = async () => {{
-  const files = document.getElementById("file").files;
-  if (!files.length) {{ status.textContent = {empty!r}; return; }}
-  for (const file of files) {{
-    status.textContent = {sending!r} + file.name;
-    const response = await fetch("/api/phone/" + token + "/files", {{
-      method: "POST",
-      headers: {{"X-Requested-With": "EverydayTools", "X-Phone-Token": token, "X-Filename": file.name, "Content-Type": "application/octet-stream"}},
-      body: file
-    }});
-    if (!response.ok) {{
-      const data = await response.json().catch(() => ({{}}));
-      status.textContent = data.detail === "expired" ? {expired!r} : {failed!r};
-      return;
-    }}
-  }}
-  status.textContent = {done!r};
-}};
-</script>
+<script src="/phone.js"></script>
 </body>
 </html>
 """

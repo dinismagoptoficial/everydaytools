@@ -292,8 +292,8 @@ def stub(directory, name, script):
 
 
 @pytest.mark.parametrize("route", [
-    "1.1.1.1 via 192.168.1.1 dev enp3s0 src 192.168.1.50 uid 1000 \n    cache \n",
-    "1.1.1.1 dev wlp2s0 src 192.168.1.50 uid 1000 \n    cache \n",
+    "1.1.1.1 via 192.0.2.1 dev enp3s0 src 192.0.2.50 uid 1000 \n    cache \n",
+    "1.1.1.1 dev wlp2s0 src 192.0.2.50 uid 1000 \n    cache \n",
 ])
 def test_mdns_helper_publishes_the_current_address(tmp_path, route):
     binaries = tmp_path / "bin"
@@ -309,7 +309,7 @@ def test_mdns_helper_publishes_the_current_address(tmp_path, route):
     subprocess.run([BASH, "-c", f"timeout 5 '{helper.as_posix()}' || true"], env=environment,
                    capture_output=True, text=True, timeout=60)
     assert log.exists(), "the helper never called avahi-publish-address"
-    assert log.read_text(encoding="utf-8").strip() == "-R everyday-tools.local 192.168.1.50"
+    assert log.read_text(encoding="utf-8").strip() == "-R everyday-tools.local 192.0.2.50"
 
 
 def test_mdns_helper_stops_when_no_address_is_available(tmp_path):

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 import re
 import secrets
 import shutil
@@ -8,7 +9,7 @@ import time
 import unicodedata
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
@@ -386,6 +387,20 @@ def update_account(body: AccountUpdate, request: Request, response: Response, us
             db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
             db.execute("DELETE FROM resets WHERE user_id=?", (user["id"],))
             security.new_session(db, response, user["id"], request)
+    return {"ok": True}
+
+
+class LanguageUpdate(BaseModel):
+    language: Literal["pt-PT", "en"]
+
+
+@app.put("/api/me/language")
+def update_language(body: LanguageUpdate, user=Depends(security.session)):
+    security.interactive(user)
+    with connect(True) as db:
+        row = db.execute("SELECT name FROM user_preferences WHERE user_id=?", (user["id"],)).fetchone()
+        db.execute("INSERT OR REPLACE INTO user_preferences VALUES (?,?,?)",
+                   (user["id"], row["name"] if row else "", body.language))
     return {"ok": True}
 
 
@@ -1045,7 +1060,7 @@ def revoke_token(token_id: str, user=Depends(security.session)):
 
 
 @app.post("/api/jobs/{job_id}/phone-link", status_code=201)
-def phone_link_for_job(job_id: str, user=Depends(security.session)):
+def phone_link_for_job(job_id: str, request: Request, user=Depends(security.session)):
     security.require_scope(user, "jobs")
     security.rate_limit("phone-link:" + user["id"], 20, 600)
     raw = secrets.token_urlsafe(24)
@@ -1057,11 +1072,35 @@ def phone_link_for_job(job_id: str, user=Depends(security.session)):
         db.execute("DELETE FROM phone_links WHERE job_id=?", (job_id,))
         db.execute("INSERT INTO phone_links VALUES (?,?,?,?,?)",
                    (security.digest(raw), job_id, user["id"], now + 15 * 60, now))
-    return {"id": job_id, "token": raw, "path": "/phone/" + raw, "expires_in": 900}
+    return phone_payload(request, job_id, raw)
+
+
+def phone_origin(request: Request):
+    public = os.getenv("PUBLIC_URL", "").rstrip("/")
+    if public:
+        return public
+    host = request.headers.get("host") or request.url.netloc
+    hostname = host.rsplit("]", 1)[0].split(":")[0].strip("[]").lower()
+    port = ""
+    if host.startswith("["):
+        rest = host.split("]", 1)[-1]
+        port = rest[1:] if rest.startswith(":") else ""
+    elif host.count(":") == 1:
+        port = host.split(":")[1]
+    scheme = "https" if request.url.scheme == "https" else "http"
+    lan = os.getenv("LAN_HOST", "").strip()
+    if hostname in {"localhost", "127.0.0.1", "::1"} and lan:
+        host = lan if not port or port in {"80", "443"} else f"{lan}:{port}"
+    return f"{scheme}://{host}"
+
+
+def phone_payload(request: Request, job_id: str, raw: str):
+    path = "/phone/" + raw
+    return {"id": job_id, "token": raw, "path": path, "url": phone_origin(request) + path, "expires_in": 900}
 
 
 @app.post("/api/jobs/phone", status_code=201)
-def create_phone_job(user=Depends(security.session)):
+def create_phone_job(request: Request, user=Depends(security.session)):
     security.require_scope(user, "jobs")
     prefs = settings()
     security.rate_limit("upload:" + user["id"], prefs["upload_limit"], 600)
@@ -1081,7 +1120,7 @@ def create_phone_job(user=Depends(security.session)):
             folder = storage.job_dir(uid)
             folder.mkdir()
             (folder / "input").mkdir()
-    return {"id": uid, "token": raw, "path": "/phone/" + raw, "expires_in": 900}
+    return phone_payload(request, uid, raw)
 
 
 def phone_link(token):
@@ -1101,6 +1140,12 @@ def shortcut_docs():
     return PlainTextResponse(text.read_text(encoding="utf-8") if text.is_file() else "Instructions unavailable.")
 
 
+@app.get("/phone.js")
+def phone_script():
+    from fastapi.responses import FileResponse
+    return FileResponse(Path(__file__).with_name("phone.js"), media_type="text/javascript")
+
+
 @app.get("/phone/{token}")
 def phone_page(token: str, lang: str = "en"):
     phone_link(token)
@@ -1116,8 +1161,13 @@ async def phone_upload(token: str, request: Request):
     if request.headers.get("x-phone-token") != token:
         raise HTTPException(403, "csrf")
     data = await request.body()
-    name = security.safe_name(request.headers.get("x-filename", "foto.jpg"))
-    ext = name.rsplit(".", 1)[-1].lower()
+    name = security.safe_name(unquote(request.headers.get("x-filename", "foto.jpg")))
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext not in ALLOWED:
+        guessed = storage.guess_extension(data)
+        if guessed:
+            name = (name or "photo") + "." + guessed
+            ext = guessed
     if ext not in ALLOWED or not data:
         raise HTTPException(400, "unsupported_format")
     prefs = settings()
