@@ -2,6 +2,7 @@ import io
 from pathlib import Path
 
 import pikepdf
+from pikepdf import parse_content_stream
 from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
@@ -26,6 +27,173 @@ def _edit(data, annotation, tmp_path):
     source.write_bytes(data)
     rewrite_text(source, dest, [annotation])
     return dest
+
+
+def test_text_redaction_removes_glyphs_without_an_image(tmp_path):
+    from app.pdf_text import redact_text
+    source = tmp_path / "secret.pdf"
+    dest = tmp_path / "redacted.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Private text on first page")
+    page.drawString(40, 700, "Keep this line")
+    page.save()
+    source.write_bytes(buf.getvalue())
+    handled = redact_text(source, dest, [{"page": 1, "x": 0, "y": 0, "w": 1, "h": 0.12}])
+    assert handled == {1}
+    text = PdfReader(dest).pages[0].extract_text() or ""
+    assert "Private text" not in text
+    assert "Keep this line" in text
+    assert len(PdfReader(dest).pages[0].images) == 0
+
+
+def test_picture_page_redaction_still_becomes_an_image(admin_client):
+    from PIL import Image
+    image = io.BytesIO()
+    Image.new("RGB", (120, 80), "white").save(image, "PNG")
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    scan = Path("/tmp/redact-scan.png")
+    scan.write_bytes(image.getvalue())
+    page.drawImage(str(scan), 40, 700, 120, 80)
+    page.drawString(40, 640, "Secret under the picture")
+    page.save()
+    jid = upload(admin_client, buf.getvalue(), "scan.pdf")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "pdf_edit", "options": {"annotations": [
+        {"page": 1, "type": "redact", "x": 0, "y": 0, "w": 1, "h": 0.4},
+    ]}})
+    folder = finish(jid)
+    edited = PdfReader(next((folder / "output").glob("*.pdf")))
+    assert "Secret under the picture" not in (edited.pages[0].extract_text() or "")
+    assert len(edited.pages[0].images) == 1
+
+
+def test_find_replace_rewrites_every_page(tmp_path):
+    from app.pdf_text import replace_all
+    source = tmp_path / "find.pdf"
+    dest = tmp_path / "found.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Family copy")
+    page.showPage()
+    page.drawString(40, 750, "Family copy")
+    page.save()
+    source.write_bytes(buf.getvalue())
+    replace_all(source, dest, "Family", "Shared")
+    reader = PdfReader(dest)
+    assert "Shared copy" in (reader.pages[0].extract_text() or "")
+    assert "Shared copy" in (reader.pages[1].extract_text() or "")
+    assert "Family" not in (reader.pages[0].extract_text() or "")
+
+
+def test_editor_can_insert_a_blank_page(tmp_path, pdf_bytes):
+    from app.processors import pdf_jobs
+    source = tmp_path / "in.pdf"
+    source.write_bytes(pdf_bytes)
+    output = tmp_path / "out"
+    output.mkdir()
+    pdf_jobs([source], output, "pdf_edit", {"pages": "1,b1,2", "annotations": [
+        {"page": -1, "type": "text", "x": 0.1, "y": 0.2, "w": 0.4, "h": 0.05, "text": "Blank page note", "size": 14, "color": "#000000"},
+    ]})
+    edited = PdfReader(output / "edited.pdf")
+    assert len(edited.pages) == 3
+    assert "Private text" in (edited.pages[0].extract_text() or "")
+    assert "Blank page note" in (edited.pages[1].extract_text() or "")
+    assert "Second page" in (edited.pages[2].extract_text() or "")
+
+
+def test_edit_preview_returns_the_rewritten_page(admin_client):
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 750, "Original heading")
+    page.save()
+    jid = upload(admin_client, buf.getvalue(), "preview.pdf")
+    response = admin_client.post(f"/api/jobs/{jid}/edit-preview", json={
+        "page": 1,
+        "annotations": [{
+            "page": 1, "type": "replace", "x": 0.04, "y": 0.03, "w": 0.5, "h": 0.04,
+            "text": "Edited heading", "size": 12, "color": "#000000",
+            "original": "Original heading",
+        }],
+    })
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "image/png"
+    assert response.content.startswith(b"\x89PNG")
+
+
+def test_moving_a_picture_relocates_the_drawing(tmp_path):
+    from app.pdf_text import move_drawings
+    source = Path(__file__).resolve().parents[1] / "web" / "e2e" / "fixtures" / "editable.pdf"
+    dest = tmp_path / "moved.pdf"
+    move_drawings(source, dest, [{
+        "page": 1,
+        "fromX": 70 / 595,
+        "fromY": (842 - 650) / 842,
+        "fromW": 140 / 595,
+        "fromH": 70 / 842,
+        "x": 120 / 595,
+        "y": (842 - 650) / 842,
+        "w": 140 / 595,
+        "h": 70 / 842,
+    }])
+    # The logo matrix is [140 0 0 70 70 580] on a 595 by 842 page.
+    pdf = pikepdf.open(dest)
+    matrices = [
+        [float(value) for value in operands]
+        for operands, operator in parse_content_stream(pdf.pages[0])
+        if str(operator) == "cm" and len(operands) == 6 and float(operands[0]) == 140
+    ]
+    assert matrices and matrices[0][4] == 120
+    assert "/FormXob.43d351b313b043fbbc949a6014b8b30c" in str(pdf.pages[0].Resources.XObject.keys()) or any(
+        str(name).startswith("/FormXob") for name in pdf.pages[0].Resources.XObject.keys()
+    )
+
+
+def test_form_field_and_form_xobject_text_can_be_rewritten(tmp_path):
+    field_pdf = tmp_path / "field.pdf"
+    buf = io.BytesIO()
+    page = canvas.Canvas(buf)
+    page.drawString(40, 740, "Page label")
+    page.acroForm.textfield(name="name", x=40, y=700, width=200, height=20, value="Everyday")
+    page.save()
+    field_pdf.write_bytes(buf.getvalue())
+    field_out = tmp_path / "field-out.pdf"
+    rewrite_text(field_pdf, field_out, [{
+        "page": 1, "x": 0.05, "y": 0.12, "w": 0.4, "h": 0.05,
+        "text": "Familia", "size": 12, "color": "#000000", "original": "Everyday",
+    }])
+    fields = PdfReader(field_out).get_fields()
+    assert fields["name"]["/V"] == "Familia"
+    saved = pikepdf.open(field_out)
+    appearance = saved.pages[0].Annots[0].AP.N.read_bytes()
+    assert b"Familia" in appearance
+    assert b"Everyday" not in appearance
+
+    form_pdf = tmp_path / "form.pdf"
+    pdf = pikepdf.new()
+    font = pdf.make_indirect(pikepdf.Dictionary(
+        Type=pikepdf.Name.Font, Subtype=pikepdf.Name.Type1, BaseFont=pikepdf.Name.Helvetica,
+    ))
+    form = pdf.make_stream(
+        b"BT /F1 12 Tf 0 0 Td (Inside form) Tj ET",
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.XObject, Subtype=pikepdf.Name.Form,
+            BBox=[0, 0, 200, 20], Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)),
+        ),
+    )
+    page = pdf.add_blank_page(page_size=(300, 300))
+    page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Fm0=form))
+    page.Contents = pdf.make_stream(b"q 1 0 0 1 40 200 cm /Fm0 Do Q")
+    pdf.save(form_pdf)
+    form_out = tmp_path / "form-out.pdf"
+    rewrite_text(form_pdf, form_out, [{
+        "page": 1, "x": 0.1, "y": 0.25, "w": 0.5, "h": 0.08,
+        "text": "Edited form", "size": 12, "color": "#000000", "original": "Inside form",
+    }])
+    saved_form = pikepdf.open(form_out)
+    rewritten = saved_form.pages[0].Resources.XObject.Fm0.read_bytes()
+    assert b"Edited form" in rewritten
+    assert b"Inside form" not in rewritten
 
 
 def test_type1_rewrite_removes_the_original_words(tmp_path):

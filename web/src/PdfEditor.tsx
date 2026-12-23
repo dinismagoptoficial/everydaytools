@@ -25,6 +25,7 @@ import {
   Replace,
   Move,
 } from "lucide-react";
+import { csrfToken } from "./api";
 import { loadPdf, pageImages, type PageImage } from "./pdf";
 import { useText } from "./i18n";
 
@@ -57,6 +58,11 @@ type Mark = {
   wrap?: boolean;
   leading?: number;
   align?: string;
+  fromX?: number;
+  fromY?: number;
+  fromW?: number;
+  fromH?: number;
+  moved?: boolean;
 };
 export default function PdfEditor({
   jobId,
@@ -71,7 +77,9 @@ export default function PdfEditor({
   const canvas = useRef<HTMLCanvasElement>(null),
     area = useRef<HTMLDivElement>(null),
     overlay = useRef<SVGSVGElement>(null),
-    fileInput = useRef<HTMLInputElement>(null);
+    fileInput = useRef<HTMLInputElement>(null),
+    findInput = useRef<HTMLInputElement>(null);
+  const blankCount = useRef(1);
   const [doc, setDoc] = useState<PDFDocumentProxy>(),
     [page, setPage] = useState(1),
     [order, setOrder] = useState<number[]>([]);
@@ -83,6 +91,8 @@ export default function PdfEditor({
     [text, setText] = useState(""),
     [size, setSize] = useState(16),
     [color, setColor] = useState("#982b3b");
+  const [find, setFind] = useState(""),
+    [replacement, setReplacement] = useState("");
   const [password, setPassword] = useState(""),
     [attempt, setAttempt] = useState(0),
     [error, setError] = useState(""),
@@ -97,6 +107,7 @@ export default function PdfEditor({
   const [pictures, setPictures] = useState<PageImage[]>([]);
   const [picked, setPicked] = useState(-1);
   const [zoom, setZoom] = useState(1);
+  const [live, setLive] = useState("");
   const [pageScale, setPageScale] = useState(1);
   const grab = useRef<{
     index: number;
@@ -166,6 +177,21 @@ export default function PdfEditor({
     setPictures([]);
     setPicked(-1);
     setSelected(-1);
+    if (page < 1) {
+      const target = canvas.current;
+      if (target) {
+        target.width = Math.max(1, Math.round(dimensions.w));
+        target.height = Math.max(1, Math.round(dimensions.h));
+        const context = target.getContext("2d");
+        if (context) {
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, target.width, target.height);
+        }
+      }
+      setRuns([]);
+      setRendering(false);
+      return;
+    }
     doc
       .getPage(page)
       .then(async (p) => {
@@ -208,6 +234,24 @@ export default function PdfEditor({
               size,
             });
           }
+          const annotations = await p.getAnnotations();
+          if (disposed) return;
+          for (const item of annotations) {
+            if (item.subtype !== "Widget" || item.fieldType !== "Tx" || !item.fieldValue) continue;
+            const rect = item.rect as number[];
+            const left = Math.min(rect[0], rect[2]);
+            const right = Math.max(rect[0], rect[2]);
+            const top = Math.max(rect[1], rect[3]);
+            const height = Math.abs(rect[3] - rect[1]);
+            found.push({
+              text: String(item.fieldValue),
+              x: left + 2,
+              y: original.height - top + 2,
+              w: Math.max(8, right - left - 4),
+              h: Math.max(10, height - 2),
+              size: Math.min(14, Math.max(8, height - 6)),
+            });
+          }
           setRuns(
             found.filter((run) => !hiddenRuns.current[page]?.has(runKey(run))),
           );
@@ -240,7 +284,44 @@ export default function PdfEditor({
       disposed = true;
       task?.cancel();
     };
-  }, [doc, page]);
+  }, [doc, page, dimensions.w, dimensions.h]);
+  useEffect(() => {
+    const replacements = marks.filter(
+      (mark) => mark.page === page && mark.type === "replace" && mark.original,
+    );
+    if (!replacements.length || page < 1) {
+      setLive("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/jobs/${jobId}/edit-preview`, {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "EverydayTools",
+          "X-CSRF-Token": csrfToken(),
+        },
+        body: JSON.stringify({
+          page,
+          password,
+          annotations: marks.map(
+            ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
+          ),
+        }),
+      })
+        .then(async (response) => {
+          if (!response.ok) throw new Error("preview");
+          const blob = await response.blob();
+          setLive((previous) => {
+            if (previous) URL.revokeObjectURL(previous);
+            return URL.createObjectURL(blob);
+          });
+        })
+        .catch(() => setLive(""));
+    }, 280);
+    return () => window.clearTimeout(timer);
+  }, [marks, page, jobId, password]);
   useEffect(() => {
     const node = area.current;
     if (!node) return;
@@ -368,6 +449,24 @@ export default function PdfEditor({
     setEditing(undefined);
   }
 
+  function sameColumn(a: Run, b: Run) {
+    const overlap = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const narrower = Math.max(1, Math.min(a.w, b.w));
+    const left = Math.abs(a.x - b.x) < 10;
+    const right = Math.abs(a.x + a.w - (b.x + b.w)) < 10;
+    const center = Math.abs(a.x + a.w / 2 - (b.x + b.w / 2)) < 12;
+    return overlap > narrower * 0.45 || left || right || center;
+  }
+  function paragraphAlign(group: Run[]) {
+    if (group.length < 2) return "left";
+    const spread = (values: number[]) => Math.max(...values) - Math.min(...values);
+    const left = spread(group.map((item) => item.x));
+    const right = spread(group.map((item) => item.x + item.w));
+    const center = spread(group.map((item) => item.x + item.w / 2));
+    if (right < 8 && left > 8) return "right";
+    if (center < 8 && left > 8) return "center";
+    return "left";
+  }
   function paragraphOf(run: Run) {
     const ordered = [...runs].sort((a, b) => a.y - b.y || a.x - b.x);
     const group = [run];
@@ -376,12 +475,16 @@ export default function PdfEditor({
       changed = false;
       for (const item of ordered) {
         if (group.includes(item)) continue;
-        const near = group.some(
-          (member) =>
-            Math.abs(member.x - item.x) < 8 &&
-            Math.abs(member.size - item.size) < 0.6 &&
-            Math.abs(member.y - item.y) < Math.max(member.h, item.h) * 1.8,
-        );
+        const near = group.some((member) => {
+          const gap = Math.abs(member.y - item.y);
+          const sameLine = gap < Math.max(member.h, item.h) * 0.45;
+          return (
+            !sameLine &&
+            sameColumn(member, item) &&
+            Math.abs(member.size - item.size) < 0.8 &&
+            gap < Math.max(member.h, item.h) * 1.85
+          );
+        });
         if (near) {
           group.push(item);
           changed = true;
@@ -417,7 +520,7 @@ export default function PdfEditor({
         original: group.map((item) => item.text).join(""),
         wrap: group.length > 1 || value.includes("\n"),
         leading: run.size * 1.2,
-        align: "left",
+        align: paragraphAlign(group),
       },
     ]);
     setRuns((previous) => previous.filter((item) => !group.includes(item)));
@@ -454,7 +557,7 @@ export default function PdfEditor({
    * is covered with the colour around it and the picture is drawn again as an
    * ordinary object. Passing no data simply removes it.
    */
-  function liftPicture(at: number, data: string | null) {
+  function liftPicture(at: number, data: string | null, moved = false) {
     const pic = pictures[at];
     if (!pic) return;
     const action = String(++actionCount.current);
@@ -487,6 +590,11 @@ export default function PdfEditor({
         color,
         data,
         action,
+        moved,
+        fromX: box.x,
+        fromY: box.y,
+        fromW: box.w,
+        fromH: box.h,
       });
     (hiddenPictures.current[page] ??= new Set()).add(pictureKey(pic));
     setUndone([]);
@@ -702,6 +810,111 @@ export default function PdfEditor({
     setUndone((stack) => stack.slice(0, -1));
     setSelected(-1);
   }
+  function savePdf() {
+    if (busy) return;
+    onSave({
+      annotations: marks.flatMap((mark) => {
+        const moved = marks.some(
+          (item) => item.action === mark.action && item.moved,
+        );
+        if (moved && mark.type === "replace") return [];
+        const { action, sourceRun, sourceRuns, sourcePicture, moved: isMoved, ...saved } = mark;
+        if (isMoved)
+          return [{
+            ...saved,
+            type: "move",
+          }];
+        return [saved];
+      }),
+      pages: order.map((n) => (n < 0 ? `b${-n}` : String(n))).join(","),
+      rotations,
+      password,
+      find,
+      replacement,
+    });
+  }
+  function insertBlank() {
+    const id = -blankCount.current;
+    blankCount.current += 1;
+    setOrder((current) => {
+      const next = [...current];
+      next.splice(next.indexOf(page) + 1, 0, id);
+      return next;
+    });
+    setPage(id);
+  }
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const typing = Boolean(
+        target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable),
+      );
+      const mod = event.ctrlKey || event.metaKey;
+      if (event.key === "Escape") {
+        setEditing(undefined);
+        setSelected(-1);
+        setCurrent(undefined);
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        savePdf();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "f") {
+        event.preventDefault();
+        findInput.current?.focus();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "z") {
+        event.preventDefault();
+        if (event.shiftKey) redoLast();
+        else undoLast();
+        return;
+      }
+      if (mod && event.key.toLowerCase() === "y") {
+        event.preventDefault();
+        redoLast();
+        return;
+      }
+      if (typing) return;
+      if ((event.key === "Delete" || event.key === "Backspace") && selected >= 0) {
+        event.preventDefault();
+        setMarks((list) => list.filter((_, at) => at !== selected));
+        setSelected(-1);
+        return;
+      }
+      const direction: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
+      const delta = direction[event.key];
+      if (!delta || selected < 0) return;
+      event.preventDefault();
+      const amount = event.shiftKey ? 10 : 1;
+      const dx = (delta[0] * amount) / Math.max(1, dimensions.w * pageScale);
+      const dy = (delta[1] * amount) / Math.max(1, dimensions.h * pageScale);
+      setMarks((list) =>
+        list.map((item, at) =>
+          at === selected
+            ? {
+                ...item,
+                x: Math.min(Math.max(item.x + dx, 0), Math.max(0, 1 - item.w)),
+                y: Math.min(Math.max(item.y + dy, 0), Math.max(0, 1 - item.h)),
+              }
+            : item,
+        ),
+      );
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
   function movePage(direction: number) {
     const idx = order.indexOf(page),
       target = idx + direction;
@@ -811,7 +1024,7 @@ export default function PdfEditor({
           <div className="actions">
             <button
               className="primary"
-              onClick={() => liftPicture(picked, crop(pictures[picked]))}
+              onClick={() => liftPicture(picked, crop(pictures[picked]), true)}
             >
               <Move size={15} />
               {t("Mover ou esticar", "Move or stretch")}
@@ -964,9 +1177,6 @@ export default function PdfEditor({
       <div className="editor-workspace">
         <aside className="page-list">
           <strong>{t("Páginas", "Pages")}</strong>
-          <small className="page-hint">
-            {t("Arrasta para reordenar", "Drag to reorder")}
-          </small>
           {order.map((n, i) => (
             <button
               key={n}
@@ -989,7 +1199,7 @@ export default function PdfEditor({
               onDrop={(event) => event.preventDefault()}
               onClick={() => setPage(n)}
             >
-              <FilePage doc={doc} n={n} />
+              {n > 0 ? <FilePage doc={doc} n={n} /> : <span className="blank-thumb" />}
               <small>
                 {i + 1}
                 {rotations[String(n)] ? ` · ${rotations[String(n)]}°` : ""}
@@ -1011,6 +1221,9 @@ export default function PdfEditor({
             onPointerCancel={() => setCurrent(undefined)}
           >
             <canvas ref={canvas} />
+            {live && (
+              <img className="live-preview" src={live} alt="" />
+            )}
             {mode === "edit" && !rendering && pictures.length > 0 && (
               <div className="picture-layer">
                 {pictures.map((pic, index) => (
@@ -1072,6 +1285,8 @@ export default function PdfEditor({
                   y = m.y * dimensions.h,
                   w = m.w * dimensions.w,
                   h = m.h * dimensions.h;
+                if (m.type === "replace" && live)
+                  return null;
                 if (m.type === "replace")
                   return (
                     <g key={i}>
@@ -1228,6 +1443,7 @@ export default function PdfEditor({
                       const delta = direction[event.key];
                       if (!delta) return;
                       event.preventDefault();
+                      event.stopPropagation();
                       const amount = event.shiftKey ? 10 : 1;
                       const dx =
                         (delta[0] * amount) /
@@ -1415,12 +1631,15 @@ export default function PdfEditor({
         >
           <Trash2 size={17} />
         </button>
+        <button className="secondary compact" onClick={insertBlank}>
+          {t("Inserir página", "Insert page")}
+        </button>
       </div>
       {marks.some((m) => m.type === "redact") && (
         <p className="notice">
           {t(
-            "As páginas com ocultações serão convertidas em imagem no PDF final. Nessas páginas, o texto deixa de ser selecionável e o conteúdo ocultado é removido. Revê o resultado antes de o partilhares.",
-            "Redacted pages are converted to images in the saved PDF. Text on those pages will no longer be selectable, and redacted content is removed. Review the result before sharing.",
+            "O texto ocultado é removido do PDF. Se a página tiver imagens, essa página é convertida em imagem. Revê o resultado antes de o partilhares.",
+            "Redacted text is removed from the PDF. If the page contains pictures, that page is converted to an image. Review the result before sharing.",
           )}
         </p>
       )}
@@ -1430,19 +1649,18 @@ export default function PdfEditor({
         </p>
       )}
       <div className="editor-save">
+        <label>
+          {t("Procurar", "Find")}
+          <input ref={findInput} value={find} maxLength={200} onChange={(e) => setFind(e.target.value)} />
+        </label>
+        <label>
+          {t("Substituir", "Replace")}
+          <input value={replacement} maxLength={1000} onChange={(e) => setReplacement(e.target.value)} />
+        </label>
         <button
           className="primary"
           disabled={busy}
-          onClick={() =>
-            onSave({
-              annotations: marks.map(
-                ({ action, sourceRun, sourceRuns, sourcePicture, ...mark }) => mark,
-              ),
-              pages: order.join(","),
-              rotations,
-              password,
-            })
-          }
+          onClick={savePdf}
         >
           <Save size={17} />
           {t("Guardar PDF", "Save PDF")}

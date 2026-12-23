@@ -1,4 +1,5 @@
 import hashlib
+import os
 import re
 import secrets
 import time
@@ -104,12 +105,18 @@ def json_scopes(value):
 
 def require_scope(user, scope):
     scopes = user.get("token_scopes")
-    if scopes is not None and scope not in scopes and "jobs" not in scopes:
+    if scopes is not None and scope not in scopes:
         raise HTTPException(403, "forbidden")
 
 
+def interactive(user):
+    if user.get("token_scopes") is not None:
+        raise HTTPException(403, "forbidden")
+    return user
+
+
 def admin(request: Request):
-    user = session(request)
+    user = interactive(session(request))
     if user["role"] != "ADMIN":
         raise HTTPException(403, "forbidden")
     if request.method not in ("GET", "HEAD"):
@@ -117,11 +124,16 @@ def admin(request: Request):
     return user
 
 
+def cookie_secure(request):
+    public = os.getenv("PUBLIC_URL", "")
+    return config.COOKIE_SECURE or request.url.scheme == "https" or public.startswith("https://")
+
+
 def new_session(db, response, user_id, request):
     old = request.cookies.get("everyday_session", "")
     db.execute("DELETE FROM sessions WHERE token=?", (digest(old),))
     token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token), user_id, csrf, time.time() + config.SESSION_SECONDS))
-    response.set_cookie("everyday_session", token, httponly=True, secure=config.COOKIE_SECURE or request.url.scheme == "https",
+    response.set_cookie("everyday_session", token, httponly=True, secure=cookie_secure(request),
                         samesite="lax", max_age=config.SESSION_SECONDS, path="/")
     return csrf

@@ -69,6 +69,9 @@ let csrf = "";
 export function setCsrf(value: string) {
   csrf = value;
 }
+export function csrfToken() {
+  return csrf;
+}
 export async function api<T = any>(
   path: string,
   method = "GET",

@@ -119,6 +119,7 @@ function Application({
     [tools, setTools] = useState<Tool[]>([]),
     [jobs, setJobs] = useState<Job[]>([]);
   const [search, setSearch] = useState(""),
+    [recentSearch, setRecentSearch] = useState(""),
     [menu, setMenu] = useState(false),
     [mobile, setMobile] = useState(false);
   const [error, setError] = useState(""),
@@ -839,9 +840,25 @@ function Application({
               <div className="page-heading">
                 <h1>{t("Ficheiros recentes", "Recent files")}</h1>
               </div>
+              {jobs.length > 0 && (
+                <div className="search-box">
+                  <Search size={17} />
+                  <input
+                    type="search"
+                    value={recentSearch}
+                    onChange={(e) => setRecentSearch(e.target.value)}
+                    placeholder={t("Procurar ficheiro…", "Find a file…")}
+                    aria-label={t("Procurar ficheiro", "Find a file")}
+                  />
+                </div>
+              )}
               {jobs.length ? (
                 <JobList
-                  jobs={jobs}
+                  jobs={jobs.filter((job) =>
+                    job.files.some((file) =>
+                      file.name.toLowerCase().includes(recentSearch.toLowerCase()),
+                    ),
+                  )}
                   onPreview={(j, i) => setPreview({ job: j, index: i })}
                   onPreviewOriginal={(j, i) =>
                     setPreview({ job: j, index: i, original: true })
@@ -1108,18 +1125,6 @@ function JobList({
               )}{" "}
               min {t("", "ago")}
             </p>
-            <small className="expiry">
-              <Clock3 size={12} />
-              {t(
-                "Será eliminado automaticamente em",
-                "Automatically deleted in",
-              )}{" "}
-              {Math.max(
-                0,
-                Math.ceil((job.expires * 1000 - Date.now()) / 60000),
-              )}{" "}
-              min
-            </small>
             {job.error && <p className="job-error">{errorText(job.error)}</p>}
           </div>
           <div className="job-status">
@@ -1261,13 +1266,29 @@ function PhoneLink({
   const [qr, setQr] = useState("");
   const [jobIdState, setJobIdState] = useState(jobId || "");
   const [error, setError] = useState("");
+  const createdHere = useRef(false);
+  const received = useRef(false);
+  const activeId = useRef(jobId || "");
+  async function discard(id: string) {
+    try {
+      const job = await api<Job>("/jobs/" + id);
+      if (!job.files.some((file) => file.uploaded)) await api("/jobs/" + id, "DELETE");
+    } catch {
+      /* The job may already be gone. */
+    }
+  }
   async function create() {
     setError("");
     try {
+      if (!jobId && createdHere.current && activeId.current && !received.current) {
+        await discard(activeId.current);
+      }
       const result = jobId
         ? await api<{ id: string; path: string }>("/jobs/" + jobId + "/phone-link", "POST")
         : await api<{ id: string; path: string }>("/jobs/phone", "POST");
       const address = location.origin + result.path + (lang === "pt-PT" ? "?lang=pt-PT" : "");
+      if (!jobId) createdHere.current = true;
+      activeId.current = result.id;
       setJobIdState(result.id);
       setUrl(address);
       const qrcode = await import("qrcode");
@@ -1281,12 +1302,22 @@ function PhoneLink({
     const timer = window.setInterval(() => {
       void api<Job>("/jobs/" + jobIdState)
         .then((job) => {
-          if (job.files.some((file) => file.uploaded)) onReady(job);
+          if (job.files.some((file) => file.uploaded)) {
+            received.current = true;
+            onReady(job);
+          }
         })
         .catch(() => undefined);
     }, 2000);
     return () => window.clearInterval(timer);
   }, [jobIdState, qr, onReady]);
+  useEffect(() => {
+    return () => {
+      if (createdHere.current && activeId.current && !received.current) {
+        void discard(activeId.current);
+      }
+    };
+  }, []);
   return (
     <div className="phone-link">
       <button className="secondary" type="button" onClick={() => void create()}>

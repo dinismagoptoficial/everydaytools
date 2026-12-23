@@ -59,6 +59,18 @@ def test_csrf_and_origin(admin_client):
     assert admin_client.get("/api/me").status_code == 200
 
 
+def test_https_public_url_marks_the_session_cookie_secure(client, monkeypatch):
+    authenticate(client)
+    monkeypatch.setenv("PUBLIC_URL", "https://files.example.test")
+    response = client.post("/api/login", json={"email": "admin@example.test", "password": "good-test-password"})
+    assert response.status_code == 200
+    cookie = response.headers.get("set-cookie", "")
+    assert "Secure" in cookie
+    assert "HttpOnly" in cookie
+    assert "samesite=lax" in cookie.lower()
+    assert response.headers.get("strict-transport-security", "").startswith("max-age=")
+
+
 def test_login_rate_limit(client):
     for _ in range(5):
         assert client.post("/api/login", json={"email": "x@example.test", "password": "wrong"}).status_code == 401
@@ -276,6 +288,17 @@ def test_recovery_needs_a_configured_sender(client):
     authenticate(client)
     assert client.post("/api/recover", json={"email": "admin@example.test"}).status_code == 400
     assert client.get("/api/status").json()["smtp"] is False
+
+
+def test_preview_rejects_an_image_bomb(admin_client, monkeypatch):
+    import io
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 20), "red").save(buf, "TIFF")
+    jid = upload(admin_client, buf.getvalue(), "scan.tiff")
+    assert admin_client.get(f"/api/jobs/{jid}/preview/original/0").status_code == 200
+    monkeypatch.setattr("app.main.PREVIEW_PIXELS", 100)
+    assert admin_client.get(f"/api/jobs/{jid}/preview/original/0").status_code == 400
 
 
 def test_previews_may_play_local_media(admin_client):

@@ -25,6 +25,18 @@ def finish(jid):
     return folder
 
 
+def test_abandoned_uploads_are_removed_before_retention(admin_client, pdf_bytes):
+    stale = admin_client.post("/api/jobs", json={"files": [{"name": "old.pdf", "size": len(pdf_bytes)}]}).json()["id"]
+    fresh = admin_client.post("/api/jobs", json={"files": [{"name": "new.pdf", "size": len(pdf_bytes)}]}).json()["id"]
+    with connect(True) as db:
+        db.execute("UPDATE jobs SET created=? WHERE id=?", (time.time() - 21 * 60, stale))
+    storage.cleanup()
+    assert not storage.job_dir(stale).exists()
+    assert storage.job_dir(fresh).exists()
+    assert admin_client.get(f"/api/jobs/{stale}").status_code == 404
+    assert admin_client.get(f"/api/jobs/{fresh}").status_code == 200
+
+
 def test_upload_convert_download_delete(admin_client, pdf_bytes):
     jid = upload(admin_client, pdf_bytes, '../../Family.pdf')
     assert admin_client.post(f'/api/jobs/{jid}/run', json={'operation': 'pdf_text'}).status_code == 200
@@ -115,7 +127,7 @@ def test_pdf_redaction_removes_underlying_text(admin_client, pdf_bytes):
     assert len(pdf.pages) == 2
     assert 'Private text' not in (pdf.pages[0].extract_text() or '')
     assert 'Second page' in pdf.pages[1].extract_text()
-    assert len(pdf.pages[0].images) == 1
+    assert len(pdf.pages[0].images) == 0
 
 
 def test_pdf_protection(admin_client, pdf_bytes):

@@ -248,6 +248,31 @@ def image_jobs(paths, output, op, options):
             im.close()
 
 
+def edit_order(value, count):
+    if not value:
+        return list(range(count))
+    if not isinstance(value, str) or len(value) > 4000:
+        raise ValueError("invalid_pages")
+    result = []
+    blanks = set()
+    for part in value.replace(" ", "").split(","):
+        if re.fullmatch(r"b[1-9]\d*", part):
+            if part in blanks:
+                raise ValueError("invalid_pages")
+            blanks.add(part)
+            result.append(part)
+            continue
+        if not re.fullmatch(r"\d+(-\d+)?", part):
+            raise ValueError("invalid_pages")
+        ends = [int(n) for n in part.split("-")]
+        if any(n < 1 or n > count for n in ends):
+            raise ValueError("invalid_pages")
+        result.extend(range(ends[0] - 1, ends[-1]) if len(ends) == 2 else [ends[0] - 1])
+    if not result or len(result) > config.MAX_PAGES:
+        raise ValueError("invalid_pages" if not result else "too_many_pages")
+    return result
+
+
 def page_selection(value, count):
     if not value:
         return list(range(count))
@@ -370,6 +395,14 @@ def edit_pdf(reader, path, output, options):
     if not isinstance(annotations, list) or len(annotations) > 300:
         raise ValueError("invalid_option")
     face = editor_font()
+    find = str(options.get("find", ""))
+    replacement = str(options.get("replacement", ""))
+    if find:
+        rewritten = output.parent / "found.pdf"
+        from .pdf_text import replace_all
+        replace_all(path, rewritten, find, replacement, str(options.get("password", "")))
+        path = rewritten
+        reader = PdfReader(path)
     replacements = [
         item for item in annotations
         if isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text"))
@@ -381,6 +414,14 @@ def edit_pdf(reader, path, output, options):
             raise ValueError("invalid_option")
         if not isinstance(background, str) or not re.fullmatch(r"#[0-9a-fA-F]{6}", background):
             raise ValueError("invalid_option")
+    moves = [item for item in annotations if isinstance(item, dict) and item.get("type") == "move"]
+    if moves:
+        moved = output.parent / "moved.pdf"
+        from .pdf_text import move_drawings
+        move_drawings(path, moved, moves, str(options.get("password", "")))
+        path = moved
+        reader = PdfReader(path)
+        annotations = [item for item in annotations if not (isinstance(item, dict) and item.get("type") == "move")]
     if replacements:
         rewritten = output.parent / "rewritten.pdf"
         from .pdf_text import rewrite_text
@@ -391,21 +432,34 @@ def edit_pdf(reader, path, output, options):
             item for item in annotations
             if not (isinstance(item, dict) and item.get("type") == "replace" and (item.get("original") or item.get("text")))
         ]
-    order = page_selection(options.get("pages", ""), len(reader.pages))
+    order = edit_order(options.get("pages", ""), len(reader.pages))
     rotations = options.get("rotations", {}) or {}
     try:
         has_forms = bool(reader.get_fields())
     except Exception:
         has_forms = False
-    redacts = any(isinstance(item, dict) and item.get("type") == "redact" for item in annotations)
+    redact_items = [item for item in annotations if isinstance(item, dict) and item.get("type") == "redact" and int(item.get("page", 1)) >= 1]
+    stream_redacted = set()
+    if redact_items:
+        redacted = output.parent / "redacted.pdf"
+        from .pdf_text import redact_text
+        stream_redacted = redact_text(path, redacted, redact_items, str(options.get("password", "")))
+        path = redacted
+        reader = PdfReader(path)
+    redacts = bool(redact_items)
     keep_forms = has_forms and not redacts and order == list(range(len(reader.pages))) and not any(int(value or 0) for value in rotations.values())
     writer = PdfWriter()
     if keep_forms:
         writer.append(reader)
     for position, idx in enumerate(order):
+        blank = isinstance(idx, str)
         if keep_forms:
             page = writer.pages[position]
             width, height = float(page.cropbox.width), float(page.cropbox.height)
+        elif blank:
+            sample = reader.pages[0]
+            width, height = float(sample.cropbox.width), float(sample.cropbox.height)
+            page = PdfWriter().add_blank_page(width, height)
         else:
             page = PdfWriter().add_page(reader.pages[idx])
             page.transfer_rotation_to_content()
@@ -415,9 +469,20 @@ def edit_pdf(reader, path, output, options):
             page.add_transformation(Transformation().translate(-left, -bottom))
             page.mediabox.lower_left = page.cropbox.lower_left = (0, 0)
             page.mediabox.upper_right = page.cropbox.upper_right = (width, height)
-        items = [a for a in annotations if a.get("page") == idx + 1]
+        page_key = -int(idx[1:]) if blank else idx + 1
+        items = [a for a in annotations if a.get("page") == page_key]
         flattened = [a for a in items if a.get("type") == "redact"]
-        if flattened:
+        if blank and flattened:
+            buf = io.BytesIO()
+            blank_canvas = canvas.Canvas(buf, pagesize=(width, height))
+            blank_canvas.setFillColorRGB(0, 0, 0)
+            for a in flattened:
+                x, top, w, h = annotation_rect(a, width, height)
+                blank_canvas.rect(x, height - top - h, w, h, fill=1, stroke=0)
+            blank_canvas.save()
+            page.merge_page(PdfReader(io.BytesIO(buf.getvalue())).pages[0])
+            flattened = []
+        if flattened and (idx + 1) not in stream_redacted:
             # Rebuild edited pages from pixels. Replaced words and pictures are
             # removed from the page data instead of merely being hidden below an overlay.
             im = render_page(path, idx, str(options.get("password", "")), scale=2)
@@ -502,7 +567,7 @@ def edit_pdf(reader, path, output, options):
         overlay = PdfReader(io.BytesIO(buf.getvalue()))
         if overlay.pages:
             page.merge_page(overlay.pages[0])
-        rotation = rotations.get(str(idx + 1), 0)
+        rotation = rotations.get(str(page_key), 0)
         if rotation not in (0, 90, 180, 270):
             raise ValueError("invalid_option")
         if rotation:

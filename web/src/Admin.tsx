@@ -217,12 +217,6 @@ export default function Admin({
           )}
           {tab === "jobs" && (
             <>
-              <p className="muted">
-                {t(
-                  "Vista geral sem nomes de documentos nem conteúdos.",
-                  "Overview without document names or content.",
-                )}
-              </p>
               <div className="table-scroll">
                 <table>
                   <thead>

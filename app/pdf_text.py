@@ -161,11 +161,8 @@ def _fonts(resources):
     return found
 
 
-def _shows(page):
-    resources = page.get("/Resources", {})
+def _shows_in(instructions, resources, ctm, owner, shows, depth=0):
     fonts = _fonts(resources)
-    instructions = list(parse_content_stream(page))
-    ctm = (1, 0, 0, 1, 0, 0)
     stack = []
     tm = (1, 0, 0, 1, 0, 0)
     tlm = tm
@@ -173,7 +170,6 @@ def _shows(page):
     size = 12
     leading = 0
     fill = (0, 0, 0)
-    shows = []
     for index, (operands, operator) in enumerate(instructions):
         op = str(operator)
         if op == "q":
@@ -182,6 +178,12 @@ def _shows(page):
             ctm = stack.pop()
         elif op == "cm" and len(operands) == 6:
             ctm = _mul(ctm, tuple(float(v) for v in operands))
+        elif op == "Do" and operands and depth < 4 and resources is not None and "/XObject" in resources:
+            target = resources["/XObject"].get(operands[0])
+            if target is not None and str(target.get("/Subtype", "")) == "/Form":
+                matrix = tuple(float(v) for v in target.get("/Matrix", [1, 0, 0, 1, 0, 0]))
+                form_resources = target.get("/Resources", resources)
+                _shows_in(list(parse_content_stream(target)), form_resources, _mul(ctm, matrix), target, shows, depth + 1)
         elif op == "BT":
             tm = tlm = (1, 0, 0, 1, 0, 0)
         elif op == "Tf" and len(operands) >= 2:
@@ -228,8 +230,35 @@ def _shows(page):
                 "size": size,
                 "font": font,
                 "color": fill,
+                "owner": owner,
+                "instructions": instructions,
             })
             tm = _mul(tm, (1, 0, 0, 1, width, 0))
+
+
+def _widget_shows(page, shows):
+    for annot in page.get("/Annots", []) or []:
+        if str(annot.get("/Subtype", "")) != "/Widget" or "/AP" not in annot or "/N" not in annot["/AP"]:
+            continue
+        appearance = annot["/AP"]["/N"]
+        if not isinstance(appearance, pikepdf.Stream):
+            continue
+        rect = [float(v) for v in annot.get("/Rect", [0, 0, 0, 0])]
+        left, bottom = min(rect[0], rect[2]), min(rect[1], rect[3])
+        matrix = tuple(float(v) for v in appearance.get("/Matrix", [1, 0, 0, 1, 0, 0]))
+        ctm = _mul((1, 0, 0, 1, left, bottom), matrix)
+        before = len(shows)
+        resources = appearance.get("/Resources", page.get("/Resources", {}))
+        _shows_in(list(parse_content_stream(appearance)), resources, ctm, appearance, shows)
+        for show in shows[before:]:
+            show["field"] = annot
+
+
+def _shows(page):
+    instructions = list(parse_content_stream(page))
+    shows = []
+    _shows_in(instructions, page.get("/Resources", {}), (1, 0, 0, 1, 0, 0), page, shows)
+    _widget_shows(page, shows)
     return instructions, shows
 
 
@@ -286,6 +315,169 @@ def _wrap(text, face, size, width):
     return lines
 
 
+def _has_picture(page):
+    resources = page.get("/Resources", {})
+    objects = resources.get("/XObject", {}) if resources is not None else {}
+    for item in objects.values():
+        if str(item.get("/Subtype", "")) in {"/Image", "/Form"}:
+            return True
+    return False
+
+
+def redact_text(source, destination, boxes, password=""):
+    pdf = pikepdf.open(source, password=password or "")
+    handled = set()
+    by_page = {}
+    for box in boxes:
+        by_page.setdefault(int(box.get("page", 1)), []).append(box)
+    for page_number, page_boxes in by_page.items():
+        if page_number < 1 or page_number > len(pdf.pages):
+            raise ValueError("invalid_option")
+        page = pdf.pages[page_number - 1]
+        if _has_picture(page) or page.get("/Annots") or int(page.get("/Rotate", 0) or 0) % 360:
+            continue
+        crop = [float(value) for value in page.cropbox]
+        left, bottom, right, top = crop
+        width, height = right - left, top - bottom
+        instructions, shows = _shows(page)
+        if not shows and any(str(operator) in {"Tj", "TJ", "'", '"'} for _, operator in instructions):
+            continue
+        drop = set()
+        rects = []
+        for box in page_boxes:
+            rx = left + float(box.get("x", 0)) * width
+            rh = float(box.get("h", 0)) * height
+            ry = top - (float(box.get("y", 0)) * height) - rh
+            rw = float(box.get("w", 0)) * width
+            rects.append((rx, ry, rw, rh))
+            for show in shows:
+                overlaps = show["x"] < rx + rw and show["x"] + show["w"] > rx and show["y"] < ry + rh and show["y"] + show["size"] > ry
+                if overlaps:
+                    drop.add(show["index"])
+        rewritten = []
+        for index, (operands, operator) in enumerate(instructions):
+            if index not in drop:
+                rewritten.append((operands, operator))
+                continue
+            show = next(item for item in shows if item["index"] == index)
+            rewritten.append(([show["w"], 0], pikepdf.Operator("Td")))
+        for rx, ry, rw, rh in rects:
+            rewritten.append(([], pikepdf.Operator("q")))
+            rewritten.append(([0, 0, 0], pikepdf.Operator("rg")))
+            rewritten.append(([rx, ry, rw, rh], pikepdf.Operator("re")))
+            rewritten.append(([], pikepdf.Operator("f")))
+            rewritten.append(([], pikepdf.Operator("Q")))
+        page.Contents = pdf.make_stream(unparse_content_stream(rewritten))
+        handled.add(page_number)
+    pdf.save(destination)
+    pdf.close()
+    return handled
+
+
+def replace_all(source, destination, find, replacement, password=""):
+    if not find or len(find) > 200 or len(replacement) > 1000:
+        raise ValueError("invalid_option")
+    pdf = pikepdf.open(source, password=password or "")
+    overlays = {}
+    for page_number, page in enumerate(pdf.pages, start=1):
+        instructions, shows = _shows(page)
+        changed = [show for show in shows if find in show["text"]]
+        if not changed:
+            continue
+        rewritten = []
+        drop = {show["index"]: show for show in changed}
+        for index, (operands, operator) in enumerate(instructions):
+            show = drop.get(index)
+            if show is None:
+                rewritten.append((operands, operator))
+                continue
+            new_text = show["text"].replace(find, replacement)
+            encoded = show["font"].encode(new_text) if new_text else b""
+            if encoded is not None:
+                rewritten.append(([pikepdf.String(encoded)], pikepdf.Operator("Tj")))
+            else:
+                rewritten.append(([show["w"], 0], pikepdf.Operator("Td")))
+                if new_text:
+                    overlays.setdefault(page_number, []).append({
+                        "text": new_text,
+                        "x": show["x"],
+                        "y": show["y"],
+                        "w": max(show["w"], 12),
+                        "size": show["size"],
+                        "color": show["color"],
+                        "font": show["font"],
+                        "leading": show["size"] * 1.2,
+                        "align": "left",
+                        "wrap": False,
+                    })
+        page.Contents = pdf.make_stream(unparse_content_stream(rewritten))
+    if overlays:
+        _paint(pdf, overlays)
+    pdf.save(destination)
+    pdf.close()
+
+
+def _drawing_box(ctm, page_height):
+    corners = [_point(ctm, x, y) for x, y in ((0, 0), (1, 0), (1, 1), (0, 1))]
+    xs = [point[0] for point in corners]
+    ys = [point[1] for point in corners]
+    left, right = min(xs), max(xs)
+    bottom, top = min(ys), max(ys)
+    return left, page_height - top, right - left, top - bottom
+
+
+def move_drawings(source, destination, moves, password=""):
+    pdf = pikepdf.open(source, password=password or "")
+    by_page = {}
+    for move in moves:
+        by_page.setdefault(int(move.get("page", 1)), []).append(move)
+    for page_number, page_moves in by_page.items():
+        if page_number < 1 or page_number > len(pdf.pages):
+            raise ValueError("invalid_option")
+        page = pdf.pages[page_number - 1]
+        height = float(page.cropbox[3] - page.cropbox[1])
+        width = float(page.cropbox[2] - page.cropbox[0])
+        instructions = list(parse_content_stream(page))
+        ctm = (1, 0, 0, 1, 0, 0)
+        stack = []
+        last_cm = None
+        for index, (operands, operator) in enumerate(instructions):
+            op = str(operator)
+            if op == "q":
+                stack.append(ctm)
+            elif op == "Q" and stack:
+                ctm = stack.pop()
+            elif op == "cm" and len(operands) == 6:
+                ctm = _mul(ctm, tuple(float(value) for value in operands))
+                last_cm = index
+            elif op == "Do" and last_cm is not None:
+                left, top, box_w, box_h = _drawing_box(ctm, height)
+                for move in page_moves:
+                    source_box = (
+                        float(move.get("fromX", 0)) * width,
+                        float(move.get("fromY", 0)) * height,
+                        float(move.get("fromW", 0)) * width,
+                        float(move.get("fromH", 0)) * height,
+                    )
+                    if abs(left - source_box[0]) > 3 or abs(top - source_box[1]) > 3:
+                        continue
+                    dx = (float(move.get("x", 0)) - float(move.get("fromX", 0))) * width
+                    dy = (float(move.get("fromY", 0)) - float(move.get("y", 0))) * height
+                    operands_cm, cm_op = instructions[last_cm]
+                    values = [float(value) for value in operands_cm]
+                    values[4] += dx
+                    values[5] += dy
+                    instructions[last_cm] = (values, cm_op)
+                    move["done"] = True
+                    break
+        if any(not move.get("done") for move in page_moves):
+            pdf.close()
+            raise ValueError("conversion_failed")
+        page.Contents = pdf.make_stream(unparse_content_stream(instructions))
+    pdf.save(destination)
+    pdf.close()
+
+
 def rewrite_text(source, destination, edits, password=""):
     pdf = pikepdf.open(source, password=password or "")
     overlays = {}
@@ -304,6 +496,9 @@ def rewrite_text(source, destination, edits, password=""):
             matched = [show for show in shows if re.sub(r"\s+", "", show["text"]) and re.sub(r"\s+", "", show["text"]) in re.sub(r"\s+", "", original)]
         if not matched:
             continue
+        owner = matched[0].get("owner", page)
+        matched = [show for show in matched if show.get("owner", page).objgen == owner.objgen]
+        instructions = matched[0].get("instructions", instructions)
         font = matched[0]["font"]
         size = float(edit.get("size") or matched[0]["size"])
         color = matched[0]["color"]
@@ -324,7 +519,16 @@ def rewrite_text(source, destination, edits, password=""):
             else:
                 # Keep later relative moves in place after the glyphs are gone.
                 rewritten.append(([show["w"], 0], pikepdf.Operator("Td")))
-        page.Contents = pdf.make_stream(unparse_content_stream(rewritten))
+        stream = pdf.make_stream(unparse_content_stream(rewritten))
+        if owner.objgen == page.objgen:
+            page.Contents = stream
+        else:
+            owner.write(unparse_content_stream(rewritten))
+            field = matched[0].get("field")
+            if field is not None:
+                field["/V"] = pikepdf.String(new_text)
+                if "/Parent" in field:
+                    field["/Parent"]["/V"] = pikepdf.String(new_text)
         if not same_line and new_text:
             overlays.setdefault(page_number, []).append({
                 "text": new_text,

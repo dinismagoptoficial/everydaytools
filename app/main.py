@@ -23,6 +23,8 @@ from .catalog import ALLOWED, OPERATIONS, available, catalog
 from .db import connect, initialize, settings
 from .downloads import DownloadResponse
 
+PREVIEW_PIXELS = 40_000_000
+
 logger = logging.getLogger("everyday_tools.api")
 
 
@@ -106,7 +108,7 @@ async def protections(request, call_next):
     })
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store, private"
-    if config.COOKIE_SECURE or request.url.scheme == "https":
+    if security.cookie_secure(request):
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
@@ -365,6 +367,7 @@ class AccountUpdate(BaseModel):
 
 @app.put("/api/me")
 def update_account(body: AccountUpdate, request: Request, response: Response, user=Depends(security.session)):
+    security.interactive(user)
     security.rate_limit("account:" + user["id"], 10, 60)
     email = security.email_address(body.email)
     if email != user["email"] and not security.verify(user["password"], body.current_password):
@@ -388,9 +391,10 @@ def update_account(body: AccountUpdate, request: Request, response: Response, us
 
 @app.post("/api/logout")
 def logout(request: Request, response: Response, user=Depends(security.session)):
+    security.interactive(user)
     with connect(True) as db:
         db.execute("DELETE FROM sessions WHERE token=?", (security.digest(request.cookies.get("everyday_session", "")),))
-    response.delete_cookie("everyday_session", path="/")
+    response.delete_cookie("everyday_session", path="/", secure=security.cookie_secure(request), httponly=True, samesite="lax")
     return {"ok": True}
 
 
@@ -401,6 +405,7 @@ class PasswordChange(BaseModel):
 
 @app.post("/api/password")
 def change_password(body: PasswordChange, request: Request, response: Response, user=Depends(security.session)):
+    security.interactive(user)
     security.rate_limit("password:" + user["id"], 5, 60)
     if not security.verify(user["password"], body.current):
         raise HTTPException(400, "invalid_credentials")
@@ -478,6 +483,7 @@ class UploadSpec(BaseModel):
 
 @app.post("/api/jobs", status_code=201)
 def create_job(body: UploadSpec, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     prefs = settings()
     security.rate_limit("upload:" + user["id"], prefs["upload_limit"], 600)
     files = []
@@ -508,6 +514,7 @@ def create_job(body: UploadSpec, user=Depends(security.session)):
 
 @app.put("/api/jobs/{job_id}/files/{index}")
 async def upload(job_id: str, index: int, request: Request, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
     files = json.loads(row["files"])
@@ -575,6 +582,7 @@ class RunSpec(BaseModel):
 
 @app.post("/api/jobs/{job_id}/run")
 def run(job_id: str, body: RunSpec, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     security.rate_limit("job:" + user["id"], settings()["job_limit"], 600)
     if body.operation not in OPERATIONS:
         raise HTTPException(400, "unsupported_operation")
@@ -613,6 +621,7 @@ def run(job_id: str, body: RunSpec, user=Depends(security.session)):
 
 @app.get("/api/jobs")
 def jobs(user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect() as db:
         rows = db.execute("SELECT * FROM jobs WHERE user_id=? AND expires>? AND deleting=0 ORDER BY created DESC", (user["id"], time.time())).fetchall()
         result = []
@@ -626,12 +635,14 @@ def jobs(user=Depends(security.session)):
 
 @app.get("/api/jobs/{job_id}")
 def get_job(job_id: str, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect() as db:
         return storage.public_job(storage.owned_job(db, job_id, user["id"]))
 
 
 @app.delete("/api/jobs/{job_id}")
 def delete(job_id: str, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect() as db:
         storage.owned_job(db, job_id, user["id"])
     if not storage.delete_job(job_id):
@@ -641,6 +652,7 @@ def delete(job_id: str, user=Depends(security.session)):
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel(job_id: str, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect(True) as db:
         storage.owned_job(db, job_id, user["id"])
         db.execute("UPDATE jobs SET state='CANCELLED',options='{}' WHERE id=? AND state IN ('PENDING','PROCESSING')", (job_id,))
@@ -649,6 +661,7 @@ def cancel(job_id: str, user=Depends(security.session)):
 
 @app.get("/api/jobs/{job_id}/preview/{kind}/{index}")
 def preview_asset(job_id: str, kind: Literal["original", "output"], index: int, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
     files = json.loads(row["files"])
@@ -672,6 +685,8 @@ def preview_asset(job_id: str, kind: Literal["original", "output"], index: int, 
     import pillow_heif
     pillow_heif.register_heif_opener()
     with Image.open(source) as image:
+        if image.width * image.height > PREVIEW_PIXELS:
+            raise HTTPException(400, "invalid_file")
         frame = ImageOps.exif_transpose(image)
         frame.thumbnail((1600, 1600))
         buffer = BytesIO()
@@ -680,8 +695,53 @@ def preview_asset(job_id: str, kind: Literal["original", "output"], index: int, 
     return Response(buffer.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store, private"})
 
 
+class EditPreview(BaseModel):
+    page: int = Field(ge=1, le=500)
+    password: str = Field(default="", max_length=128)
+    annotations: list = Field(default_factory=list)
+
+
+@app.post("/api/jobs/{job_id}/edit-preview")
+def edit_preview(job_id: str, body: EditPreview, user=Depends(security.session)):
+    security.rate_limit("preview:" + user["id"], 40, 60)
+    if len(body.annotations) > 80 or len(json.dumps(body.annotations)) > 200000:
+        raise HTTPException(413, "too_large")
+    with connect() as db:
+        row = storage.owned_job(db, job_id, user["id"])
+    files = json.loads(row["files"])
+    if not files or files[0].get("ext") != "pdf" or not files[0].get("uploaded"):
+        raise HTTPException(400, "unsupported_format")
+    source = storage.job_dir(job_id) / "input" / "0.pdf"
+    folder = config.TEMP / ("preview-" + secrets.token_hex(8))
+    folder.mkdir(parents=True)
+    try:
+        shutil.copyfile(source, folder / "input.pdf")
+        (folder / "options.json").write_text(json.dumps({
+            "page": body.page,
+            "password": body.password,
+            "annotations": body.annotations,
+        }), encoding="utf-8")
+        import subprocess
+        import sys
+        result = subprocess.run(
+            [sys.executable, "-m", "app.edit_preview", str(folder)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=30,
+            check=False,
+        )
+        preview = folder / "page.png"
+        if result.returncode != 0 or not preview.is_file():
+            raise HTTPException(422, "conversion_failed")
+        data = preview.read_bytes()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    return Response(data, media_type="image/png", headers={"Cache-Control": "no-store, private"})
+
+
 @app.get("/api/jobs/{job_id}/original/{index}")
 def original(job_id: str, index: int, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     security.rate_limit("download:" + user["id"], 120, 60)
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
@@ -694,6 +754,7 @@ def original(job_id: str, index: int, user=Depends(security.session)):
 
 @app.get("/api/jobs/{job_id}/download/{index}")
 def download(job_id: str, index: int, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     security.rate_limit("download:" + user["id"], 120, 60)
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
@@ -705,6 +766,7 @@ def download(job_id: str, index: int, user=Depends(security.session)):
 
 @app.get("/api/jobs/{job_id}/matte/{index}/{asset}")
 def matte_asset(job_id: str, index: int, asset: Literal["mask", "source"], user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     with connect() as db:
         row = storage.owned_job(db, job_id, user["id"])
     files = json.loads(row["files"])
@@ -716,6 +778,7 @@ def matte_asset(job_id: str, index: int, asset: Literal["mask", "source"], user=
 
 @app.post("/api/feedback", status_code=201)
 def create_feedback(body: FeedbackCreate, request: Request, user=Depends(security.session)):
+    security.interactive(user)
     security.rate_limit("feedback-hour:" + user["id"], 6, 3600)
     security.rate_limit("feedback-day:" + user["id"], 20, 86400)
     security.rate_limit("feedback-ip:" + security.ip(request), 60, 3600)
@@ -955,6 +1018,7 @@ class TokenCreate(BaseModel):
 
 @app.get("/api/tokens")
 def list_tokens(user=Depends(security.session)):
+    security.interactive(user)
     with connect() as db:
         rows = db.execute("SELECT id,name,created,expires,revoked FROM api_tokens WHERE user_id=? ORDER BY created DESC", (user["id"],)).fetchall()
     return [dict(row) for row in rows]
@@ -962,6 +1026,7 @@ def list_tokens(user=Depends(security.session)):
 
 @app.post("/api/tokens", status_code=201)
 def create_token(body: TokenCreate, user=Depends(security.session)):
+    security.interactive(user)
     security.rate_limit("token:" + user["id"], 10, 600)
     raw = secrets.token_urlsafe(32)
     tid = secrets.token_hex(16)
@@ -973,6 +1038,7 @@ def create_token(body: TokenCreate, user=Depends(security.session)):
 
 @app.delete("/api/tokens/{token_id}")
 def revoke_token(token_id: str, user=Depends(security.session)):
+    security.interactive(user)
     with connect(True) as db:
         db.execute("UPDATE api_tokens SET revoked=1 WHERE id=? AND user_id=?", (token_id, user["id"]))
     return {"ok": True}
@@ -980,6 +1046,7 @@ def revoke_token(token_id: str, user=Depends(security.session)):
 
 @app.post("/api/jobs/{job_id}/phone-link", status_code=201)
 def phone_link_for_job(job_id: str, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     security.rate_limit("phone-link:" + user["id"], 20, 600)
     raw = secrets.token_urlsafe(24)
     with connect(True) as db:
@@ -995,6 +1062,7 @@ def phone_link_for_job(job_id: str, user=Depends(security.session)):
 
 @app.post("/api/jobs/phone", status_code=201)
 def create_phone_job(user=Depends(security.session)):
+    security.require_scope(user, "jobs")
     prefs = settings()
     security.rate_limit("upload:" + user["id"], prefs["upload_limit"], 600)
     uid = secrets.token_hex(16)
@@ -1090,6 +1158,7 @@ class RecipeSpec(BaseModel):
 
 @app.get("/api/recipes")
 def list_recipes(user=Depends(security.session)):
+    security.interactive(user)
     with connect() as db:
         rows = db.execute("SELECT id,name,steps,created FROM recipes WHERE user_id=? ORDER BY created DESC", (user["id"],)).fetchall()
     return [{"id": row["id"], "name": row["name"], "steps": json.loads(row["steps"]), "created": row["created"]} for row in rows]
@@ -1097,6 +1166,7 @@ def list_recipes(user=Depends(security.session)):
 
 @app.post("/api/recipes", status_code=201)
 def save_recipe(body: RecipeSpec, user=Depends(security.session)):
+    security.interactive(user)
     steps = []
     for step in body.steps:
         operation = str(step.get("operation", ""))
@@ -1112,6 +1182,7 @@ def save_recipe(body: RecipeSpec, user=Depends(security.session)):
 
 @app.delete("/api/recipes/{recipe_id}")
 def delete_recipe(recipe_id: str, user=Depends(security.session)):
+    security.interactive(user)
     with connect(True) as db:
         db.execute("DELETE FROM recipes WHERE id=? AND user_id=?", (recipe_id, user["id"]))
     return {"ok": True}
