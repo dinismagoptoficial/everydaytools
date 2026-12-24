@@ -259,7 +259,7 @@ main {
   max-width: 640px;
 }
 .tool-start h1 {
-  margin: 16px 0 8px;
+  margin: 16px 0 16px;
 }
 .tool-start p {
   color: var(--muted);
@@ -268,13 +268,28 @@ main {
 .phone-link {
   display: contents;
 }
+@media (max-width: 700px), (pointer: coarse) {
+  .phone-link {
+    display: none;
+  }
+}
 .phone-qr {
   flex-basis: 100%;
-  margin-top: 16px;
+  margin-top: 8px;
+  padding: 12px;
+  min-width: 0;
 }
 .phone-qr img {
   width: 180px;
   height: 180px;
+}
+.phone-qr p,
+.phone-error {
+  overflow-wrap: anywhere;
+  margin: 8px 0 0;
+}
+.phone-error {
+  flex-basis: 100%;
 }
 .actions.wrap {
   display: flex;

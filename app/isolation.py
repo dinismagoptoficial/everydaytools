@@ -9,15 +9,87 @@ import sys
 from pathlib import Path
 
 
+FALLBACK_WARNING = (
+    "Landlock is unavailable. Converters use a separate process, the job directory, "
+    "timeouts, resource limits, a non-root user, a read-only filesystem and no network."
+)
+
+
+def landlock_available():
+    if sys.platform != "linux" or os.getenv("EVERYDAY_LANDLOCK", "").lower() == "off":
+        return False
+    libc = ctypes.CDLL(None, use_errno=True)
+    return libc.syscall(444, 0, 0, 1) >= 1
+
+
+def isolation_status():
+    landlock = landlock_available()
+    return {
+        "landlock": landlock,
+        "isolation": "landlock" if landlock else "fallback",
+        "seccomp": _seccomp_available(),
+    }
+
+
+def _seccomp_available():
+    if sys.platform != "linux":
+        return False
+    libc = ctypes.CDLL(None, use_errno=True)
+    # PR_GET_SECCOMP: 0 means available and off, 2 means a filter is already active.
+    return libc.prctl(21, 0, 0, 0, 0) >= 0
+
+
+def _deny_syscalls():
+    machine = os.uname().machine
+    if machine in {"x86_64", "amd64"}:
+        arch, numbers = 0xC000003E, (101, 155, 165, 166, 167, 168, 169, 175, 176, 246, 313)
+    elif machine in {"aarch64", "arm64"}:
+        arch, numbers = 0xC00000B7, (117, 39, 40, 41, 224, 225, 142, 104, 105, 106, 273)
+    else:
+        return False
+    # struct seccomp_data: int nr; __u32 arch;
+    insns = [
+        (0x20, 0, 0, 4),
+        (0x15, 1, 0, arch),
+        (0x06, 0, 0, 0x80000000),
+        (0x20, 0, 0, 0),
+    ]
+    for number in numbers:
+        insns.append((0x15, 0, 1, number))
+        insns.append((0x06, 0, 0, 0x00050001))
+    insns.append((0x06, 0, 0, 0x7FFF0000))
+    class Filter(ctypes.Structure):
+        _fields_ = [("code", ctypes.c_ushort), ("jt", ctypes.c_ubyte), ("jf", ctypes.c_ubyte), ("k", ctypes.c_uint)]
+    class Program(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(Filter))]
+    array = (Filter * len(insns))(*(Filter(*item) for item in insns))
+    program = Program(len(insns), array)
+    libc = ctypes.CDLL(None, use_errno=True)
+    return libc.prctl(38, 1, 0, 0, 0) == 0 and libc.prctl(22, 2, ctypes.byref(program), 0, 0) == 0
+
+
+def apply_fallback():
+    if os.geteuid() == 0:
+        raise RuntimeError("Fallback isolation requires a non-root user")
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(38, 1, 0, 0, 0) != 0:
+        raise RuntimeError("Fallback isolation failed")
+    _deny_syscalls()
+
+
 def isolate(folder: Path, models: Path):
     if sys.platform != "linux":
         if os.getenv("ALLOW_UNSANDBOXED_DEV") == "true":
             return
         raise RuntimeError("Linux sandbox required")
+    if not landlock_available():
+        apply_fallback()
+        return
     libc = ctypes.CDLL(None, use_errno=True)
     abi = libc.syscall(444, 0, 0, 1)
     if abi < 1:
-        raise RuntimeError("Landlock unavailable")
+        apply_fallback()
+        return
     class Ruleset(ctypes.Structure):
         _fields_ = [("handled_access_fs", ctypes.c_uint64)]
     class PathRule(ctypes.Structure):

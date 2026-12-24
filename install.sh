@@ -114,8 +114,7 @@ everyday_detect_packages() {
   fi
 }
 
-# Git is needed to fetch or refresh the project. Use the package manager that
-# is actually on this machine, not apt on every system.
+# Git is needed to fetch or refresh the project. Use the package manager already detected.
 everyday_install_git() {
   command -v git >/dev/null 2>&1 && return 0
   case "${EVERYDAY_PKG:-}" in
@@ -154,9 +153,7 @@ case "$arch" in
 esac
 
 if ! everyday_kernel_supports_landlock || ! everyday_landlock_enabled; then
-  echo "Kernel $(uname -r) does not provide Landlock, which is required to isolate the converters." >&2
-  echo 'Linux 5.13 or later is required: Ubuntu 22.04+, Debian 12+, Linux Mint 21+ or LMDE 6+.' >&2
-  exit 1
+  echo "Kernel $(uname -r) has no Landlock. Converters will use the other isolation limits." >&2
 fi
 
 need_engine=0
@@ -303,8 +300,8 @@ port="${port:-80}"
 bind="$(sed -n 's/^BIND_ADDRESS=//p' .env | head -n 1)"
 probe_host='127.0.0.1'
 if [[ -n "$bind" && "$bind" != '0.0.0.0' ]]; then probe_host="$bind"; fi
-ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1)"
-ip="${ip:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
+ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1 || true)"
+ip="${ip:-$(hostname -I 2>/dev/null | awk '{print $1}' || true)}"
 suffix=""; [[ "$port" == 80 ]] || suffix=":$port"
 
 if [[ -n "$ip" && -f "$install_dir/scripts/setup-mdns.sh" ]]; then

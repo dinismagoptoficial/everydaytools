@@ -121,7 +121,7 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
     "Try to recover a damaged file.",
   ],
   pdf_linearize: [
-    "Optimizar PDF",
+    "Otimizar PDF",
     "Optimize PDF",
     "Prepara o PDF para abrir mais depressa na web.",
     "Prepare the PDF to open faster on the web.",
@@ -141,14 +141,14 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
   sheet_convert: [
     "Converter folha de cálculo",
     "Convert spreadsheet",
-    "Converte entre CSV, XLSX e ODS.",
-    "Convert between CSV, XLSX and ODS.",
+    "Converte entre CSV, XLSX, ODS e JSON.",
+    "Convert between CSV, XLSX, ODS and JSON.",
   ],
   image_convert: [
     "Converter imagem",
     "Convert image",
-    "JPG, PNG, WebP e AVIF.",
-    "JPG, PNG, WebP and AVIF.",
+    "JPG, PNG, WebP, AVIF, TIFF, GIF, BMP e ICO.",
+    "JPG, PNG, WebP, AVIF, TIFF, GIF, BMP and ICO.",
   ],
   image_compress: [
     "Comprimir imagem",
@@ -436,8 +436,8 @@ const errors: Record<string, [string, string]> = {
     "Too many attempts. Please wait a little and try again.",
   ],
   pending_limit: [
-    "Já tens várias tarefas em curso. Aguarda a conclusão de uma delas.",
-    "You already have several tasks running. Wait for one to finish.",
+    "Já tens várias tarefas por terminar. Conclui ou elimina uma delas.",
+    "You already have several unfinished tasks. Finish or delete one of them.",
   ],
   storage_full: [
     "O servidor não tem espaço suficiente. Tenta mais tarde ou elimina ficheiros recentes.",

@@ -5,6 +5,22 @@ import { MessageSquareText, RefreshCw, ShieldCheck } from "lucide-react";
 import { api, fileSize } from "./api";
 import { useError, useFeedbackText, useText } from "./i18n";
 
+function jobClass(value: string, t: (pt: string, en: string) => string) {
+  if (value === "LIGHT") return t("Leve", "Light");
+  if (value === "MEDIUM") return t("Média", "Medium");
+  if (value === "HEAVY") return t("Pesada", "Heavy");
+  return value;
+}
+
+function jobState(value: string, t: (pt: string, en: string) => string) {
+  if (value === "PENDING") return t("Na fila", "Queued");
+  if (value === "PROCESSING") return t("A processar…", "Processing…");
+  if (value === "COMPLETED") return t("Concluído", "Completed");
+  if (value === "FAILED") return t("Erro", "Failed");
+  if (value === "CANCELLED") return t("Cancelado", "Cancelled");
+  return value;
+}
+
 export default function Admin({
   onSettings,
   onFeedback,
@@ -91,7 +107,7 @@ export default function Admin({
           {ft("menu")}
         </button>
       </div>
-      <div className="section-heading">
+      <div className="section-heading admin-tabs">
         <div className="filter-tabs">
           {["users", "jobs", "feedback", "storage", "settings", "email", "system"].map(
             (k, i) => (
@@ -233,8 +249,8 @@ export default function Admin({
                         <td>
                           <code>{j.id.slice(0, 8)}</code>
                         </td>
-                        <td>{j.class}</td>
-                        <td>{j.state}</td>
+                        <td>{jobClass(j.class, t)}</td>
+                        <td>{jobState(j.state, t)}</td>
                         <td>
                           {["PENDING", "PROCESSING"].includes(j.state) && (
                             <button
@@ -342,6 +358,14 @@ export default function Admin({
                 <div>
                   <dt>{t("Base de dados", "Database")}</dt>
                   <dd>SQLite</dd>
+                </div>
+                <div>
+                  <dt>{t("Isolamento", "Isolation")}</dt>
+                  <dd>
+                    {data.system.landlock
+                      ? "Landlock"
+                      : t("Sem Landlock, com os outros limites", "No Landlock, other limits stay on")}
+                  </dd>
                 </div>
               </dl>
               <p className="notice">
