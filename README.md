@@ -18,6 +18,21 @@ The installer adds Docker if it is missing, starts the app, and prints the URL. 
 
 If `.local` does not resolve on your network, use the IP address.
 
+Plain Docker, from a checkout:
+
+```bash
+cp .env.example .env
+docker compose up -d --build --wait
+```
+
+## Install with an AI assistant
+
+Give the assistant this prompt:
+
+```
+Install Everyday Tools from https://github.com/dinismagoptoficial/everydaytools on this machine. Read AGENTS.md in that repository and follow it. Ask me before any sudo or destructive step. Do not delete Docker volumes or data. When it is running, check /api/health and tell me the URL.
+```
+
 ## Update
 
 ```bash
@@ -38,9 +53,15 @@ sudo everyday-tools backup
 
 ## Synology
 
-Create the folders `/volume1/docker/everyday-tools/data`. In Container Manager open Project, create a project, and paste `compose.synology.yaml`. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
+Copy this repository onto the NAS and create `/volume1/docker/everyday-tools/data`. From the repository folder:
 
-To update, change the image tag in the project or pull `ghcr.io/dinismagoptoficial/everydaytools:latest` and recreate the containers. The data folder stays put.
+```bash
+docker compose -f compose.synology.yaml up -d --build
+```
+
+Or in Container Manager open Project, create a project from that folder, and use `compose.synology.yaml`. The file builds the image from the repository. There is no published GHCR image yet. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
+
+To update, refresh the repository files and run the same command again. The data folder stays put.
 
 ## License
 

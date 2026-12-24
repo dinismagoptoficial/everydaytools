@@ -1,6 +1,8 @@
 name: everyday-tools
 x-common: &common
-  image: ghcr.io/dinismagoptoficial/everydaytools:latest
+  image: everyday-tools:local
+  build: .
+  pull_policy: build
   restart: unless-stopped
   volumes:
     - /volume1/docker/everyday-tools/data:/data

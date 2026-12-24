@@ -4,7 +4,7 @@ umask 077
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 if ! docker compose version >/dev/null 2>&1 || ! docker info >/dev/null 2>&1; then
   echo 'No Docker access. Run with sudo, or add your account to the docker group:' >&2
-  echo "  sudo usermod -aG docker \"\$USER\"   (depois termina sessão e volta a entrar)" >&2
+  echo "  sudo usermod -aG docker \"\$USER\"   (then sign out and back in)" >&2
   exit 1
 fi
 backup_dir="${BACKUP_DIR:-$PWD/backups}"

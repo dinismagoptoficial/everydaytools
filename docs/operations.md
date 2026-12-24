@@ -44,7 +44,9 @@ IMAP intake stays off. An administrator can enable it with `PUT /api/admin/imap`
 sudo everyday-tools backup
 ```
 
-Restore accounts and settings from the archive. Stop `web` and `worker`, copy `database.sqlite3` to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services again. Documents are not in the backup.
+Restore accounts and settings from the archive. Stop `web` and `worker`, copy `database.sqlite3` to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services again. Keep `secret.key` with the backup. Documents are not in the backup.
+
+On Synology the data is in `/volume1/docker/everyday-tools/data`. Build with `docker compose -f compose.synology.yaml up -d --build`. There is no published GHCR image yet.
 
 ## Health
 
