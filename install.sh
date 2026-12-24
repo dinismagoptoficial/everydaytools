@@ -114,6 +114,19 @@ everyday_detect_packages() {
   fi
 }
 
+# Git is needed to fetch the project. Use the package manager already detected.
+everyday_install_git() {
+  command -v git >/dev/null 2>&1 && return 0
+  case "${EVERYDAY_PKG:-}" in
+    apt) apt-get install -y git ;;
+    dnf|yum) "$EVERYDAY_PKG" install -y git ;;
+    zypper) zypper --non-interactive install -y git ;;
+    pacman) pacman -Sy --noconfirm git ;;
+    apk) apk add --no-cache git ;;
+    *) echo 'Git is required to download Everyday Tools.' >&2; return 1 ;;
+  esac
+}
+
 [[ -n "${EVERYDAY_INSTALL_LIB_ONLY:-}" ]] && return 0
 
 # --- Installation -----------------------------------------------------------
@@ -216,7 +229,7 @@ install_dir="${INSTALL_DIR:-/opt/everyday-tools}"
 : "${EVERYDAY_TOOLS_BRANCH:=main}"
 if [[ -f "$install_dir/compose.yaml" && -f "$install_dir/.env" ]]; then
   echo 'Existing installation found. Updating without touching accounts or configuration.'
-  command -v git >/dev/null 2>&1 || apt-get install -y git
+  everyday_install_git
   if [[ -d "$install_dir/.git" ]]; then
     git -C "$install_dir" fetch --depth 1 origin "$EVERYDAY_TOOLS_BRANCH"
     git -C "$install_dir" checkout -q "$EVERYDAY_TOOLS_BRANCH" || true
@@ -243,7 +256,7 @@ elif [[ -f "$install_dir/compose.yaml" ]]; then
   echo 'Existing installation found; data and configuration preserved.'
 else
   # Piped straight from the web: fetch the project before building it.
-  command -v git >/dev/null 2>&1 || apt-get install -y git
+  everyday_install_git
   echo "Fetching Everyday Tools from $EVERYDAY_TOOLS_REPOSITORY"
   git clone --depth 1 --branch "$EVERYDAY_TOOLS_BRANCH" -- "$EVERYDAY_TOOLS_REPOSITORY" "$install_dir"
 fi
@@ -289,8 +302,8 @@ port="${port:-80}"
 bind="$(sed -n 's/^BIND_ADDRESS=//p' .env | head -n 1)"
 probe_host='127.0.0.1'
 if [[ -n "$bind" && "$bind" != '0.0.0.0' ]]; then probe_host="$bind"; fi
-ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1)"
-ip="${ip:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
+ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1 || true)"
+ip="${ip:-$(hostname -I 2>/dev/null | awk '{print $1}' || true)}"
 suffix=""; [[ "$port" == 80 ]] || suffix=":$port"
 
 if [[ -n "$ip" && -f "$install_dir/scripts/setup-mdns.sh" ]]; then

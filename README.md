@@ -38,9 +38,19 @@ sudo everyday-tools backup
 
 ## Synology
 
-Create the folders `/volume1/docker/everyday-tools/data`. In Container Manager open Project, create a project, and paste `compose.synology.yaml`. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
+Create the folder `/volume1/docker/everyday-tools/data`. In Container Manager open Project, create a project, and paste `compose.synology.yaml`. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
 
 To update, change the image tag in the project or pull `ghcr.io/dinismagoptoficial/everydaytools:latest` and recreate the containers. The data folder stays put.
+
+QuickConnect does not publish this app. Synology lists the services QuickConnect can reach, and third-party apps are not on that list. A QuickConnect address will not open port 8080, and it will not follow a custom reverse proxy rule for this container.
+
+To open it from outside the house network, use one of these:
+
+1. DSM reverse proxy. Point your own domain, or a Synology DDNS name, at the NAS and forward port 443. Add an HTTPS certificate in DSM. In Control Panel, Login Portal, Advanced, Reverse Proxy, send that hostname to `http://127.0.0.1:8080`.
+2. Tailscale. Install the Tailscale package on the NAS, sign in, and open the NAS Tailscale address on port 8080 from a device that is on the same Tailscale network.
+3. Cloudflare Tunnel. Run a tunnel that sends your hostname to `http://127.0.0.1:8080`.
+
+Keep the Everyday Tools login turned on. Do not put the app on the internet without an account.
 
 ## License
 
