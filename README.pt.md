@@ -49,15 +49,29 @@ sudo everyday-tools backup
 
 ## Synology
 
-Copia este repositório para o NAS e cria `/volume1/docker/everyday-tools/data`. Na pasta do repositório:
+DSM 7.2 ou posterior, com Container Manager. Copia este repositório para o NAS, por exemplo em `/volume1/docker/everyday-tools/src`. Cria a pasta `/volume1/docker/everyday-tools/data`. A pasta pode pertencer ao teu utilizador DSM. O primeiro arranque passa-a para o utilizador 10001 do contentor. Não definas PUID nem PGID. Esta imagem não lê essas variáveis.
+
+Na pasta do repositório, por SSH:
 
 ```bash
-docker compose -f compose.synology.yaml up -d --build
+sudo docker compose -f compose.synology.yaml up -d --build
 ```
 
-Ou no Container Manager abre Project, cria um projeto a partir dessa pasta e usa `compose.synology.yaml`. O ficheiro constrói a imagem a partir do repositório. Ainda não há imagem publicada no GHCR. A aplicação escuta na porta 8080 para não chocar com o DSM. Abre `http://IP-DO-NAS:8080`.
+Ou no Container Manager: Project, Create, escolhe a pasta do repositório e cola `compose.synology.yaml`. O Container Manager procura `docker-compose.yml` por omissão, por isso cola o ficheiro ou copia-o para esse nome. O projeto constrói a imagem a partir do repositório. Ainda não há imagem publicada no GHCR. Depois da primeira tag `v*`, o workflow de release publica `linux/amd64` e `linux/arm64`.
 
-Para atualizar, atualiza os ficheiros do repositório e corre o mesmo comando. A pasta de dados fica no sítio.
+A aplicação escuta na porta 8080. Assim não choca com as portas 5000, 5001, 80 e 443 do DSM. Abre `http://IP-DO-NAS:8080`. Usa o IP ou o nome do NAS. `everyday-tools.local` não é publicado no Synology.
+
+A configuração normal precisa de cerca de 4 GB de RAM. Num modelo com 2 GB, junta o ficheiro de pouca memória:
+
+```bash
+sudo docker compose -f compose.synology.yaml -f compose.low-memory.yaml up -d --build
+```
+
+Os kernels do DSM são anteriores ao Linux 5.13, por isso não têm Landlock. O site pode arrancar, mas as conversões falham enquanto o kernel não tiver Landlock. Confirma com `uname -r`.
+
+Para atualizar, atualiza os ficheiros do repositório e volta a construir o projeto no Container Manager, ou corre o mesmo comando. A pasta de dados fica no sítio.
+
+Faz cópia de `/volume1/docker/everyday-tools/data`. Guarda `database/everyday.sqlite3` e `database/secret.key` juntos.
 
 ## Licença
 
