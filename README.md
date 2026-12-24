@@ -38,19 +38,23 @@ sudo everyday-tools backup
 
 ## Synology
 
-Create the folder `/volume1/docker/everyday-tools/data`. In Container Manager open Project, create a project, and paste `compose.synology.yaml`. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
+1. Create the folder `/volume1/docker/everyday-tools/data`.
+2. In Container Manager, open Project, create a project, and paste `compose.synology.yaml`.
+3. Open `http://NAS-IP:8080`. Use the NAS IP or the NAS hostname.
 
-To update, change the image tag in the project or pull `ghcr.io/dinismagoptoficial/everydaytools:latest` and recreate the containers. The data folder stays put.
+The app uses port 8080 so it stays out of the way of DSM.
 
-QuickConnect does not publish this app. Synology lists the services QuickConnect can reach, and third-party apps are not on that list. A QuickConnect address will not open port 8080, and it will not follow a custom reverse proxy rule for this container.
+To update, pull a newer image or change the tag, then recreate the containers. Leave the data folder as it is.
 
-To open it from outside the house network, use one of these:
+QuickConnect only reaches DSM and Synology packages. It will not open this app.
 
-1. DSM reverse proxy. Point your own domain, or a Synology DDNS name, at the NAS and forward port 443. Add an HTTPS certificate in DSM. In Control Panel, Login Portal, Advanced, Reverse Proxy, send that hostname to `http://127.0.0.1:8080`.
-2. Tailscale. Install the Tailscale package on the NAS, sign in, and open the NAS Tailscale address on port 8080 from a device that is on the same Tailscale network.
-3. Cloudflare Tunnel. Run a tunnel that sends your hostname to `http://127.0.0.1:8080`.
+To use it away from home, pick one of these:
 
-Keep the Everyday Tools login turned on. Do not put the app on the internet without an account.
+1. DSM reverse proxy. Point your domain, or a Synology DDNS name, at the NAS and forward port 443. Add an HTTPS certificate in DSM. Then open Control Panel, Login Portal, Advanced, Reverse Proxy, and send that hostname to `http://127.0.0.1:8080`.
+2. Tailscale. Install the Tailscale package on the NAS, sign in, and open the NAS Tailscale address on port 8080.
+3. Cloudflare Tunnel. Point the tunnel at `http://127.0.0.1:8080`.
+
+Leave the Everyday Tools login on.
 
 ## License
 

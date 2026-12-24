@@ -20,17 +20,23 @@ sudo everyday-tools update
 
 ## Synology
 
-Cria a pasta `/volume1/docker/everyday-tools/data`. No Container Manager abre Project, cria um projeto e cola o `compose.synology.yaml`. A app fica na porta 8080 para não chocar com o DSM. Abre `http://IP-DO-NAS:8080`. No NAS usa o IP ou o nome do próprio NAS.
+1. Cria a pasta `/volume1/docker/everyday-tools/data`.
+2. No Container Manager, abre Project, cria um projeto e cola o `compose.synology.yaml`.
+3. Abre `http://IP-DO-NAS:8080`. Usa o IP ou o nome do NAS.
 
-O QuickConnect não publica esta app. A lista da Synology cobre o DSM e os pacotes da Synology. Apps de terceiros não entram nessa lista. Um endereço QuickConnect não abre a porta 8080 e não segue uma regra de reverse proxy deste contentor.
+A app usa a porta 8080 para não chocar com o DSM.
 
-Para abrir fora da rede de casa:
+Para atualizar, puxa uma imagem nova ou muda a tag e recria os contentores. A pasta de dados fica como está.
 
-1. Reverse proxy do DSM. Aponta o teu domínio, ou um nome DDNS da Synology, para o NAS e reencaminha a porta 443. Junta um certificado HTTPS no DSM. Em Painel de controlo, Portal de início de sessão, Avançado, Reverse Proxy, envia esse nome para `http://127.0.0.1:8080`.
-2. Tailscale. Instala o pacote Tailscale no NAS, inicia sessão e abre o endereço Tailscale do NAS na porta 8080 a partir de um aparelho na mesma rede Tailscale.
-3. Cloudflare Tunnel. Corre um túnel que envia o teu nome para `http://127.0.0.1:8080`.
+O QuickConnect só chega ao DSM e aos pacotes da Synology. Não abre esta app.
 
-Mantém o início de sessão do Everyday Tools ligado. Não ponhas a app na internet sem conta.
+Para a usares fora de casa, escolhe uma destas opções:
+
+1. Reverse proxy do DSM. Aponta o teu domínio, ou um nome DDNS da Synology, para o NAS e reencaminha a porta 443. Junta um certificado HTTPS no DSM. Depois abre Painel de controlo, Portal de início de sessão, Avançado, Reverse Proxy, e envia esse nome para `http://127.0.0.1:8080`.
+2. Tailscale. Instala o pacote Tailscale no NAS, inicia sessão e abre o endereço Tailscale do NAS na porta 8080.
+3. Cloudflare Tunnel. Aponta o túnel para `http://127.0.0.1:8080`.
+
+Deixa o início de sessão do Everyday Tools ligado.
 
 ## Licença
 

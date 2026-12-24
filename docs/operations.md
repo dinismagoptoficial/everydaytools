@@ -22,7 +22,7 @@ The update writes a backup under `backups/`, including `secret.key` when that fi
 
 On a LAN, HTTP is enough. For a public name, terminate HTTPS on a reverse proxy and set `PORT`, `BIND_ADDRESS`, `COOKIE_SECURE`, `TRUSTED_PROXY_IPS` and `PUBLIC_URL` in `.env`. Details for Nginx Proxy Manager are the same as before: point the proxy at the host port, and never set `TRUSTED_PROXY_IPS=*`.
 
-On Synology, QuickConnect does not reach this app. Use the DSM reverse proxy, Tailscale, or Cloudflare Tunnel, as described in the README. Keep the login on.
+On Synology, QuickConnect will not open this app. Use the DSM reverse proxy, Tailscale, or Cloudflare Tunnel, as described in the README. Leave the login on.
 
 ## Limits
 
