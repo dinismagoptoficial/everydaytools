@@ -249,9 +249,26 @@ def test_sync_refuses_to_copy_a_directory_onto_itself(tmp_path):
     assert (source / "compose.yaml").read_text(encoding="utf-8") == "name: everyday-tools\n"
 
 
-@pytest.mark.parametrize("script", ["install.sh", "update.sh", "backup.sh", "scripts/test-stack.sh"])
+@pytest.mark.parametrize("script", ["install.sh", "update.sh", "backup.sh", "scripts/test-stack.sh", "scripts/setup-mdns.sh"])
 def test_scripts_parse(script):
     assert subprocess.run([BASH, "-n", str(ROOT / script)], capture_output=True).returncode == 0
+
+
+def test_synology_compose_builds_from_the_repository():
+    body = (ROOT / "compose.synology.yaml").read_text(encoding="utf-8")
+    assert "ghcr.io/dinismagoptoficial/everydaytools" not in body
+    assert "build: ." in body
+    assert "/volume1/docker/everyday-tools/data:/data" in body
+    assert '"8080:8000"' in body
+    assert "PUID" not in body
+    assert "health_worker.py" in body
+
+
+def test_release_workflow_publishes_amd64_and_arm64():
+    body = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "linux/amd64,linux/arm64" in body
+    assert "docker/setup-qemu-action@" in body
+    assert "docker/setup-buildx-action@" in body
 
 
 @pytest.mark.parametrize("script", ["install.sh", "update.sh"])
@@ -263,6 +280,14 @@ def test_installation_scripts_never_destroy_volumes_or_data(script):
     assert "volume prune" not in body
     assert "system prune" not in body
     assert "rm -rf" not in body
+
+
+def test_git_is_installed_with_the_detected_package_manager():
+    body = INSTALLER.read_text(encoding="utf-8")
+    assert "everyday_install_git" in body
+    assert "command -v git >/dev/null 2>&1 || apt-get install -y git" not in body
+    for command in ("dnf", "yum", "zypper", "pacman", "apk"):
+        assert command in body
 
 
 def test_host_stays_free_of_converter_dependencies():

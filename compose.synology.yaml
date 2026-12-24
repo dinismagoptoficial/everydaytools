@@ -1,6 +1,8 @@
 name: everyday-tools
 x-common: &common
-  image: ghcr.io/dinismagoptoficial/everydaytools:latest
+  image: everyday-tools:local
+  build: .
+  pull_policy: build
   restart: unless-stopped
   volumes:
     - /volume1/docker/everyday-tools/data:/data
@@ -37,6 +39,7 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
       interval: 20s
       timeout: 5s
+      start_period: 30s
       retries: 3
   worker:
     <<: *common
@@ -48,3 +51,9 @@ services:
       init:
         condition: service_completed_successfully
     mem_limit: 3g
+    healthcheck:
+      test: ["CMD", "python", "scripts/health_worker.py"]
+      interval: 20s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
