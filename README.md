@@ -38,13 +38,14 @@ sudo everyday-tools backup
 
 ## Synology
 
-1. Create the folder `/volume1/docker/everyday-tools/data`.
-2. In Container Manager, open Project, create a project, and paste `compose.synology.yaml`.
-3. Open `http://NAS-IP:8080`. Use the NAS IP or the NAS hostname.
+1. Download the project zip from GitHub and unpack it into `/volume1/docker/everyday-tools`. The folder should contain `compose.synology.yaml` and the `Dockerfile`.
+2. Create the folder `/volume1/docker/everyday-tools/data`.
+3. In Container Manager, open Project, create a project, set the path to `/volume1/docker/everyday-tools`, and use `compose.synology.yaml`.
+4. Open `http://NAS-IP:8080`. Use the NAS IP or the NAS hostname.
 
-The app uses port 8080 so it stays out of the way of DSM.
+The app uses port 8080 so it stays out of the way of DSM. Git is not required.
 
-To update, pull a newer image or change the tag, then recreate the containers. Leave the data folder as it is.
+To update, replace the project files, keep the `data` folder, and rebuild the project in Container Manager.
 
 QuickConnect only reaches DSM and Synology packages. It will not open this app.
 

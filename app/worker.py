@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from filelock import FileLock, Timeout as FileLockTimeout
 
 from . import config, storage
+from .isolation import FALLBACK_WARNING, isolation_status
 from .db import connect, heartbeat, initialize, settings
 from .resources import has_capacity
 
@@ -225,6 +226,8 @@ def recover():
 
 def main():
     initialize()
+    if not isolation_status()["landlock"]:
+        print(FALLBACK_WARNING, flush=True)
     # Only one scheduler per installation; concurrency belongs to classes, not replicas.
     with FileLock(str(config.TEMP / "worker.lock"), timeout=0):
         recover()

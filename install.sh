@@ -153,9 +153,7 @@ case "$arch" in
 esac
 
 if ! everyday_kernel_supports_landlock || ! everyday_landlock_enabled; then
-  echo "Kernel $(uname -r) does not provide Landlock, which is required to isolate the converters." >&2
-  echo 'Linux 5.13 or later is required: Ubuntu 22.04+, Debian 12+, Linux Mint 21+ or LMDE 6+.' >&2
-  exit 1
+  echo "Kernel $(uname -r) has no Landlock. Converters will use the other isolation limits." >&2
 fi
 
 need_engine=0

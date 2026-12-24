@@ -6,7 +6,7 @@ Passwords use Argon2id. Session and recovery tokens are random and stored only a
 
 Uploads go to a random directory per job. The API checks the real format, rejects unsupported extensions, and never uses the uploaded name as a path. SMTP and IMAP passwords are encrypted with AES-GCM. The key comes from `EVERYDAY_SECRET_KEY` or `/data/database/secret.key`. API tokens and phone links are stored as hashes. A phone link is bound to the browser session that created it, works for one job, closes after the phone finishes sending, and expires after 15 minutes.
 
-Converters run in child processes with time, file and memory limits. The worker has no network. Landlock confines each converter to its job directory. If the kernel has no Landlock, conversion fails.
+Converters run in child processes with time, file and memory limits. The worker has no network. Landlock confines each converter to its job directory when the kernel provides it. If Landlock is missing, conversion still runs with those other limits, and the health check says so.
 
 Archive extraction rejects absolute paths, `..` and links. There are limits on file count, expanded size, time and quota.
 

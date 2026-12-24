@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, config, legal, mail, security, storage
+from .isolation import FALLBACK_WARNING, isolation_status
 from .catalog import ALLOWED, OPERATIONS, available, catalog
 from .db import connect, initialize, settings
 from .downloads import DownloadResponse
@@ -32,6 +33,9 @@ logger = logging.getLogger("everyday_tools.api")
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    status = isolation_status()
+    if not status["landlock"]:
+        print(FALLBACK_WARNING, flush=True)
     await run_in_threadpool(storage.cleanup)
     async def sweeper():
         while True:
@@ -278,7 +282,7 @@ def status():
 def health():
     with connect() as db:
         row = db.execute("SELECT value FROM system WHERE key='worker'").fetchone()
-    return {"status": "ok", "worker": bool(row and time.time() - float(row[0]) < 20), "version": __version__}
+    return {"status": "ok", "worker": bool(row and time.time() - float(row[0]) < 20), "version": __version__, **isolation_status()}
 
 
 @app.post("/api/setup")
