@@ -301,6 +301,18 @@ test("phone upload stays on the home page", async ({ page }) => {
       }),
     )
     .toBe(0);
+  await page.evaluate(async () => {
+    const jobs = await (await fetch("/api/jobs")).json();
+    const csrf = (await (await fetch("/api/me")).json()).csrf;
+    for (const job of jobs) {
+      if (job.files?.some((file: { name: string }) => file.name === "IMG_1234.PNG")) {
+        await fetch("/api/jobs/" + job.id, {
+          method: "DELETE",
+          headers: { "X-Requested-With": "EverydayTools", "X-CSRF-Token": csrf },
+        });
+      }
+    }
+  });
 });
 
 test("old PDF page opens Convert", async ({ page }) => {

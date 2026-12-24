@@ -167,6 +167,23 @@ def test_phone_link_expires_and_cannot_be_reused(admin_client):
     assert admin_client.get("/phone/" + again["token"]).status_code == 410
 
 
+def test_phone_status_stays_closed_after_cleanup(admin_client):
+    from app.db import connect
+    from app.storage import cleanup
+    link = admin_client.post("/api/jobs/phone").json()
+    token = link["token"]
+    assert admin_client.post("/api/phone/" + token + "/files", content=phone_png(), headers=phone_headers(token)).status_code == 200
+    assert admin_client.post("/api/phone/" + token + "/done", headers={"X-Phone-Token": token}).status_code == 200
+    cleanup()
+    with connect() as db:
+        row = db.execute("SELECT used FROM phone_links WHERE job_id=?", (link["id"],)).fetchone()
+    assert row is not None and row["used"] == 1
+    assert admin_client.get("/api/jobs/" + link["id"] + "/phone").json() == {"open": False}
+    with connect(True) as db:
+        db.execute("DELETE FROM phone_links WHERE job_id=?", (link["id"],))
+    assert admin_client.get("/api/jobs/" + link["id"] + "/phone").json() == {"open": False}
+
+
 def test_phone_status_rejects_another_session(admin_client):
     from fastapi.testclient import TestClient
     from app.main import app

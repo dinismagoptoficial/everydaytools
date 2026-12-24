@@ -603,6 +603,14 @@ main {
   min-width: 0;
   max-width: 100%;
 }
+.admin-tabs {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.admin-tabs > .filter-tabs {
+  flex-wrap: wrap;
+  overflow: visible;
+}
 .section-heading h2 {
   font-size: 15px;
   letter-spacing: -0.3px;
@@ -3419,6 +3427,28 @@ footer a {
 }
 
 @media (max-width: 480px) {
+  .search-box,
+  .tools-section .search-box,
+  .section-heading .search-box {
+    width: 100%;
+  }
+  .job-row,
+  .job-list .job-row {
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+    max-width: 100%;
+  }
+  .job-actions {
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .job-actions .secondary,
+  .job-actions a.secondary {
+    max-width: 100%;
+  }
   main {
     padding-right: 16px;
     padding-left: 16px;

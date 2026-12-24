@@ -327,6 +327,10 @@ def run_recipe(row, folder):
         step_dir = work / str(index)
         step_dir.mkdir()
         (step_dir / "input").mkdir()
+        # Each step reads folder/input. The recipe keeps the current files in the job folder.
+        for position, item in enumerate(current_files):
+            source = folder / "input" / f"{position}.{item['ext']}"
+            (step_dir / "input" / f"{position}.{item['ext']}").write_bytes(source.read_bytes())
         fake = dict(row)
         fake["operation"] = step["operation"]
         fake["options"] = json.dumps(step.get("options") or {})

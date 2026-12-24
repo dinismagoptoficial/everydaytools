@@ -695,7 +695,9 @@ def phone_job_status(job_id: str, request: Request, user=Depends(security.sessio
     with connect() as db:
         storage.owned_job(db, job_id, user["id"])
         row = db.execute("SELECT session_hash,expires,used FROM phone_links WHERE job_id=?", (job_id,)).fetchone()
-    if not row or row["session_hash"] != phone_session(request):
+    if not row:
+        return {"open": False}
+    if row["session_hash"] != phone_session(request):
         raise HTTPException(404, "not_found")
     return {"open": bool(row["expires"] > time.time() and not row["used"])}
 

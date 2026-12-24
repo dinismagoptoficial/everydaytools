@@ -1026,6 +1026,13 @@ def media_jobs(paths, output, op, options):
         elif op == "video_gif":
             fmt = "gif"
             args += ["-t", str(int(number(options, "duration", 10, 1, 60))), "-vf", "fps=12,scale=640:-2:flags=lanczos", "-an"]
+        elif op == "video_frame":
+            # Frame grabs write an image. The video branch only accepts mp4, mkv and webm,
+            # so jpg, png and webp have to be handled before that check.
+            at = number(options, "start", 0, 0, 24 * 3600)
+            fmt = choice(options, "format", "jpg", {"jpg", "png", "webp"})
+            args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", str(at),
+                    "-protocol_whitelist", "file,pipe", "-i", path, "-frames:v", "1", "-map_metadata", "-1"]
         else:
             fmt = choice(options, "format", "mp4", {"mp4", "mkv", "webm"})
             preset = choice(options, "preset", "balanced", {"quality", "balanced", "small"})
@@ -1059,11 +1066,6 @@ def media_jobs(paths, output, op, options):
             start = number(options, "start", 0, 0, 24 * 3600)
             duration = number(options, "duration", 10, 0.2, 24 * 3600)
             args += ["-ss", str(start), "-t", str(duration)]
-        if op == "video_frame":
-            at = number(options, "start", 0, 0, 24 * 3600)
-            fmt = choice(options, "format", "jpg", {"jpg", "png", "webp"})
-            args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-ss", str(at),
-                    "-protocol_whitelist", "file,pipe", "-i", path, "-frames:v", "1", "-map_metadata", "-1"]
         command(args + [output / f"media-{i+1}.{fmt}"], log_path=output.parent / "converter.log")
 
 

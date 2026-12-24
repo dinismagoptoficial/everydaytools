@@ -1230,14 +1230,6 @@ function JobList({
                 {t("Tentar novamente", "Try again")}
               </button>
             )}
-            {["FAILED", "CANCELLED"].includes(job.state) && (
-              <button
-                className="link"
-                onClick={() => onPreviewOriginal(job, 0)}
-              >
-                {t("Ver original", "View original")}
-              </button>
-            )}
             <button
               className="icon-btn delete"
               aria-label={
@@ -1300,7 +1292,7 @@ function PhoneLink({
     const timer = window.setInterval(() => {
       void Promise.all([
         api<Job>("/jobs/" + jobIdState),
-        api<{ open: boolean }>("/jobs/" + jobIdState + "/phone"),
+        api<{ open: boolean }>("/jobs/" + jobIdState + "/phone").catch(() => ({ open: false })),
       ])
         .then(([job, status]) => {
           if (job.files.some((file) => file.uploaded) && !status.open) {

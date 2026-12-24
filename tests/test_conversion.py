@@ -120,6 +120,40 @@ def test_json_and_csv_convert_both_ways(tmp_path):
     assert rows[0]["name"] == "Everyday Tools"
 
 
+def test_recipe_runs_each_step_on_the_previous_output(tmp_path, pdf_bytes):
+    import json
+    folder = tmp_path / "job"
+    (folder / "input").mkdir(parents=True)
+    (folder / "input" / "0.pdf").write_bytes(pdf_bytes)
+    processors.process({
+        "operation": "recipe",
+        "options": json.dumps({"steps": [
+            {"operation": "pdf_rotate", "options": {}},
+            {"operation": "pdf_text", "options": {}},
+        ]}),
+        "files": json.dumps([{"name": "document.pdf", "ext": "pdf", "size": len(pdf_bytes), "uploaded": True}]),
+    }, folder)
+    text = next((folder / "output").glob("*.txt")).read_text(encoding="utf-8")
+    assert "Private text" in text
+
+
+def test_video_frame_writes_the_chosen_image_format(tmp_path):
+    import subprocess
+    source = tmp_path / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x48:d=1",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source)],
+        check=True,
+    )
+    output = tmp_path / "out"
+    output.mkdir()
+    processors.media_jobs([source], output, "video_frame", {"start": 0, "format": "png"})
+    frame = output / "media-1.png"
+    assert frame.is_file() and frame.stat().st_size > 0
+    with Image.open(frame) as image:
+        assert image.format == "PNG"
+
+
 def test_old_pdf_page_redirects_to_convert(client):
     response = client.get("/pdf", follow_redirects=False)
     assert response.status_code == 302

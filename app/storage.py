@@ -142,7 +142,9 @@ def cleanup():
     for job_id in expired:
         delete_job(job_id)
     with connect(True) as db:
-        db.execute("DELETE FROM phone_links WHERE expires<=? OR used=1", (now,))
+        # Keep a used link until it expires. The computer polls this row to see
+        # that the phone finished. Deleting it immediately made that poll miss the file.
+        db.execute("DELETE FROM phone_links WHERE expires<=?", (now,))
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
         db.execute("DELETE FROM resets WHERE expires<=?", (now,))
         db.execute("DELETE FROM rate_limits WHERE expires<=?", (now,))
