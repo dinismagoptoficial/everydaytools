@@ -53,15 +53,29 @@ sudo everyday-tools backup
 
 ## Synology
 
-Copy this repository onto the NAS and create `/volume1/docker/everyday-tools/data`. From the repository folder:
+DSM 7.2 or later, with Container Manager. Copy this repository onto the NAS, for example under `/volume1/docker/everyday-tools/src`. Create the data folder `/volume1/docker/everyday-tools/data`. The folder can belong to your DSM user. The first start rewrites it for the container user 10001. Do not set PUID or PGID. This image does not read those variables.
+
+From the repository folder, over SSH:
 
 ```bash
-docker compose -f compose.synology.yaml up -d --build
+sudo docker compose -f compose.synology.yaml up -d --build
 ```
 
-Or in Container Manager open Project, create a project from that folder, and use `compose.synology.yaml`. The file builds the image from the repository. There is no published GHCR image yet. The app listens on port 8080 so it does not clash with DSM. Open `http://NAS-IP:8080`. DSM already handles local names, so use the NAS IP or the NAS hostname.
+Or in Container Manager: Project, Create, set the path to the repository folder, and paste `compose.synology.yaml`. Container Manager looks for `docker-compose.yml` by default, so paste the file or copy it to that name. The project builds the image from the repository. There is no published GHCR image yet. After the first `v*` tag, the release workflow will publish `linux/amd64` and `linux/arm64`.
 
-To update, refresh the repository files and run the same command again. The data folder stays put.
+The app listens on port 8080. That avoids DSM ports 5000, 5001, 80 and 443. Open `http://NAS-IP:8080`. Use the NAS IP or the DSM hostname. `everyday-tools.local` is not published on Synology.
+
+The default stack wants about 4 GB of RAM. On a 2 GB model, add the low-memory file:
+
+```bash
+sudo docker compose -f compose.synology.yaml -f compose.low-memory.yaml up -d --build
+```
+
+DSM kernels are older than Linux 5.13, so they do not provide Landlock. The site can start, but conversions fail until the kernel has Landlock. Check with `uname -r`.
+
+To update, refresh the repository files and build the project again in Container Manager, or run the same Compose command. Leave the data folder in place.
+
+Back up `/volume1/docker/everyday-tools/data`. Keep `database/everyday.sqlite3` and `database/secret.key` together.
 
 ## License
 

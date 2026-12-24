@@ -46,7 +46,7 @@ sudo everyday-tools backup
 
 Restore accounts and settings from the archive. Stop `web` and `worker`, copy `database.sqlite3` to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services again. Keep `secret.key` with the backup. Documents are not in the backup.
 
-On Synology the data is in `/volume1/docker/everyday-tools/data`. Build with `docker compose -f compose.synology.yaml up -d --build`. There is no published GHCR image yet.
+On Synology the data is in `/volume1/docker/everyday-tools/data`. Build with `docker compose -f compose.synology.yaml up -d --build`. There is no published GHCR image yet. DSM kernels do not provide Landlock, so conversions fail on those machines. See the README.
 
 ## Health
 

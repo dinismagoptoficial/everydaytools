@@ -24,16 +24,20 @@ Default URL: `http://everyday-tools.local` or `http://SERVER-IP`. If `PORT` in `
 
 ### Synology
 
-Needs Container Manager, or Docker with Compose, and the repository on the NAS. There is no published image on GHCR yet. `compose.synology.yaml` builds from the checkout.
+Needs DSM 7.2 or later, Container Manager, and the repository on the NAS. There is no published image on GHCR yet. `compose.synology.yaml` builds from the checkout. The release workflow is set up to publish `linux/amd64` and `linux/arm64` after the first `v*` tag.
 
 1. Copy this repository onto the NAS.
-2. Create `/volume1/docker/everyday-tools/data`.
-3. From the repository folder: `docker compose -f compose.synology.yaml up -d --build`
-4. Or in Container Manager: Project, create a project from that folder, and use `compose.synology.yaml`.
+2. Create `/volume1/docker/everyday-tools/data`. The folder may belong to a DSM user. Init chowns it to 10001. Do not set PUID or PGID.
+3. From the repository folder: `sudo docker compose -f compose.synology.yaml up -d --build`
+4. Or in Container Manager: Project, Create, path = the repository folder, paste `compose.synology.yaml`. The UI looks for `docker-compose.yml` unless you paste the file.
 
-The app listens on port 8080. Open `http://NAS-IP:8080`. Use the NAS IP or hostname. Do not expect `everyday-tools.local` here.
+The app listens on port 8080. Open `http://NAS-IP:8080`. Do not use DSM ports 5000, 5001, 80 or 443. `everyday-tools.local` is not published here.
 
-To update, refresh the repository files and run the same Compose command again. Leave the data folder in place.
+Default limits need about 4 GB of RAM. On a 2 GB NAS add `-f compose.low-memory.yaml`.
+
+DSM kernels are 3.10, 4.4 or 5.10. Landlock needs 5.13. The site can start, conversions fail. Check `uname -r`.
+
+To update, refresh the repository and build again. Leave the data folder in place. Back up that folder, including `database/secret.key`.
 
 ### Plain Docker Compose
 

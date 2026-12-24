@@ -260,6 +260,15 @@ def test_synology_compose_builds_from_the_repository():
     assert "build: ." in body
     assert "/volume1/docker/everyday-tools/data:/data" in body
     assert '"8080:8000"' in body
+    assert "PUID" not in body
+    assert "health_worker.py" in body
+
+
+def test_release_workflow_publishes_amd64_and_arm64():
+    body = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "linux/amd64,linux/arm64" in body
+    assert "docker/setup-qemu-action@" in body
+    assert "docker/setup-buildx-action@" in body
 
 
 @pytest.mark.parametrize("script", ["install.sh", "update.sh"])
