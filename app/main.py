@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import time
 import unicodedata
 from contextlib import asynccontextmanager
@@ -14,12 +15,13 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from . import __version__, config, legal, mail, security, storage
+from .isolation import FALLBACK_WARNING, isolation_status
 from .catalog import ALLOWED, OPERATIONS, available, catalog
 from .db import connect, initialize, settings
 from .downloads import DownloadResponse
@@ -32,6 +34,9 @@ logger = logging.getLogger("everyday_tools.api")
 @asynccontextmanager
 async def lifespan(app):
     initialize()
+    status = isolation_status()
+    if not status["landlock"]:
+        print(FALLBACK_WARNING, flush=True)
     await run_in_threadpool(storage.cleanup)
     async def sweeper():
         while True:
@@ -278,7 +283,7 @@ def status():
 def health():
     with connect() as db:
         row = db.execute("SELECT value FROM system WHERE key='worker'").fetchone()
-    return {"status": "ok", "worker": bool(row and time.time() - float(row[0]) < 20), "version": __version__}
+    return {"status": "ok", "worker": bool(row and time.time() - float(row[0]) < 20), "version": __version__, **isolation_status()}
 
 
 @app.post("/api/setup")
@@ -682,6 +687,17 @@ def get_job(job_id: str, user=Depends(security.session)):
     security.require_scope(user, "jobs")
     with connect() as db:
         return storage.public_job(storage.owned_job(db, job_id, user["id"]))
+
+
+@app.get("/api/jobs/{job_id}/phone")
+def phone_job_status(job_id: str, request: Request, user=Depends(security.session)):
+    security.require_scope(user, "jobs")
+    with connect() as db:
+        storage.owned_job(db, job_id, user["id"])
+        row = db.execute("SELECT session_hash,expires,used FROM phone_links WHERE job_id=?", (job_id,)).fetchone()
+    if not row or row["session_hash"] != phone_session(request):
+        raise HTTPException(404, "not_found")
+    return {"open": bool(row["expires"] > time.time() and not row["used"])}
 
 
 @app.delete("/api/jobs/{job_id}")
@@ -1099,9 +1115,24 @@ def phone_link_for_job(job_id: str, request: Request, user=Depends(security.sess
             raise HTTPException(409, "invalid_state")
         now = time.time()
         db.execute("DELETE FROM phone_links WHERE job_id=?", (job_id,))
-        db.execute("INSERT INTO phone_links VALUES (?,?,?,?,?)",
-                   (security.digest(raw), job_id, user["id"], now + 15 * 60, now))
+        db.execute("INSERT INTO phone_links (token_hash,job_id,user_id,expires,created,session_hash,used) VALUES (?,?,?,?,?,?,0)",
+                   (security.digest(raw), job_id, user["id"], now + 15 * 60, now, phone_session(request)))
     return phone_payload(request, job_id, raw)
+
+
+def detected_lan_host():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("1.1.1.1", 80))
+            address = sock.getsockname()[0]
+    except OSError:
+        return ""
+    if address.startswith("127.") or address == "0.0.0.0":
+        return ""
+    # A container address is not reachable from a phone on the LAN.
+    if Path("/.dockerenv").exists():
+        return ""
+    return address
 
 
 def phone_origin(request: Request):
@@ -1117,10 +1148,14 @@ def phone_origin(request: Request):
     elif host.count(":") == 1:
         port = host.split(":")[1]
     scheme = "https" if request.url.scheme == "https" else "http"
-    lan = os.getenv("LAN_HOST", "").strip()
+    lan = os.getenv("LAN_HOST", "").strip() or detected_lan_host()
     if hostname in {"localhost", "127.0.0.1", "::1"} and lan:
         host = lan if not port or port in {"80", "443"} else f"{lan}:{port}"
     return f"{scheme}://{host}"
+
+
+def phone_session(request: Request):
+    return security.digest(request.cookies.get("everyday_session", ""))
 
 
 def phone_payload(request: Request, job_id: str, raw: str):
@@ -1132,6 +1167,7 @@ def phone_payload(request: Request, job_id: str, raw: str):
 def create_phone_job(request: Request, user=Depends(security.session)):
     security.require_scope(user, "jobs")
     prefs = settings()
+    security.rate_limit("phone-pair:" + user["id"], 10, 600)
     security.rate_limit("upload:" + user["id"], prefs["upload_limit"], 600)
     uid = secrets.token_hex(16)
     raw = secrets.token_urlsafe(24)
@@ -1144,8 +1180,8 @@ def create_phone_job(request: Request, user=Depends(security.session)):
             now = time.time()
             db.execute("INSERT INTO jobs (id,user_id,created,expires,files,reserved) VALUES (?,?,?,?,?,?)",
                        (uid, user["id"], now, now + prefs["retention_minutes"] * 60, "[]", budget))
-            db.execute("INSERT INTO phone_links VALUES (?,?,?,?,?)",
-                       (security.digest(raw), uid, user["id"], now + 15 * 60, now))
+            db.execute("INSERT INTO phone_links (token_hash,job_id,user_id,expires,created,session_hash,used) VALUES (?,?,?,?,?,?,0)",
+                       (security.digest(raw), uid, user["id"], now + 15 * 60, now, phone_session(request)))
             folder = storage.job_dir(uid)
             folder.mkdir()
             (folder / "input").mkdir()
@@ -1154,10 +1190,15 @@ def create_phone_job(request: Request, user=Depends(security.session)):
 
 def phone_link(token):
     with connect() as db:
-        row = db.execute("SELECT * FROM phone_links WHERE token_hash=? AND expires>?", (security.digest(token), time.time())).fetchone()
+        row = db.execute("SELECT * FROM phone_links WHERE token_hash=? AND expires>? AND used=0", (security.digest(token), time.time())).fetchone()
     if not row:
         raise HTTPException(410, "expired")
     return dict(row)
+
+
+def close_phone_link(token):
+    with connect(True) as db:
+        db.execute("UPDATE phone_links SET used=1 WHERE token_hash=?", (security.digest(token),))
 
 
 @app.get("/docs-atalhos")
@@ -1176,9 +1217,10 @@ def phone_script():
 
 
 @app.get("/phone/{token}")
-def phone_page(token: str, lang: str = "en"):
+def phone_page(token: str, request: Request, lang: str = "en"):
     from fastapi.responses import HTMLResponse
     from .phone_page import expired_page, page
+    security.rate_limit("phone-page:" + security.ip(request), 40, 600)
     language = "pt-PT" if lang == "pt-PT" else "en"
     try:
         phone_link(token)
@@ -1234,6 +1276,16 @@ async def phone_upload(token: str, request: Request):
             db.execute("UPDATE jobs SET files=? WHERE id=?", (json.dumps(files), job_id))
             storage.remember_bytes(db, len(data))
     return {"ok": True, "index": index}
+
+
+@app.post("/api/phone/{token}/done")
+def phone_done(token: str, request: Request):
+    security.rate_limit("phone:" + security.ip(request), 30, 600)
+    if request.headers.get("x-phone-token") != token:
+        raise HTTPException(403, "csrf")
+    phone_link(token)
+    close_phone_link(token)
+    return {"ok": True}
 
 
 class RecipeSpec(BaseModel):
@@ -1309,6 +1361,11 @@ def save_imap(body: ImapSettings, user=Depends(security.admin)):
         if body.password:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('imap_password',?)", (json.dumps(encrypt_secret(body.password)),))
     return {"ok": True}
+
+
+@app.get("/pdf")
+def pdf_page_redirect():
+    return RedirectResponse("/#convert", status_code=302)
 
 
 if config.WEB.exists():

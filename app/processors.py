@@ -116,7 +116,7 @@ def svg_dimensions(path):
 def write_image(image, dest, fmt, quality=80):
     if image.mode == "P":
         image = image.convert("RGBA" if "transparency" in image.info else "RGB")
-    fmt = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "avif": "AVIF"}[fmt]
+    fmt = {"jpg": "JPEG", "png": "PNG", "webp": "WEBP", "avif": "AVIF", "tiff": "TIFF", "gif": "GIF", "bmp": "BMP", "ico": "ICO"}[fmt]
     if fmt == "JPEG":
         if image.mode in ("RGBA", "LA"):
             bg = Image.new("RGB", image.size, "white")
@@ -129,6 +129,14 @@ def write_image(image, dest, fmt, quality=80):
     if fmt == "PNG":
         level = max(0, min(9, round((100 - int(quality)) / 11)))
         clean.save(dest, format=fmt, compress_level=level)
+    elif fmt == "ICO":
+        icon = clean.convert("RGBA")
+        icon.thumbnail((256, 256))
+        icon.save(dest, format="ICO", sizes=[icon.size])
+    elif fmt in {"GIF", "BMP", "TIFF"}:
+        if fmt == "GIF" and clean.mode not in {"P", "L"}:
+            clean = clean.convert("P", palette=Image.Palette.ADAPTIVE)
+        clean.save(dest, format=fmt)
     else:
         clean.save(dest, format=fmt, quality=int(quality), optimize=True)
 
@@ -198,12 +206,12 @@ def detected_image_ext(path):
     if path.suffix == ".svg":
         return "png"
     with Image.open(path) as source:
-        return {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "AVIF": "avif"}.get((source.format or "").upper(), "png")
+        return {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "AVIF": "avif", "TIFF": "tiff", "GIF": "gif", "BMP": "bmp", "ICO": "ico"}.get((source.format or "").upper(), "png")
 
 
 def image_jobs(paths, output, op, options):
     default = "png" if op == "image_background" else "original" if op in {"image_compress", "image_metadata", "image_rotate", "image_flip", "image_crop"} else "webp"
-    selected = choice(options, "format", default, {"original", "jpg", "png", "webp", "avif"})
+    selected = choice(options, "format", default, {"original", "jpg", "png", "webp", "avif", "tiff", "gif", "bmp", "ico"})
     if op == "image_background":
         selected = "png"
     quality = number(options, "quality", 95 if op == "image_metadata" else 80, 1, 100)
@@ -827,7 +835,7 @@ def epub_html(path, work):
 
 
 def office_jobs(paths, output, op, options):
-    fmt = "pdf" if op == "office_pdf" else choice(options, "format", "xlsx", {"xlsx", "csv", "ods"})
+    fmt = "pdf" if op == "office_pdf" else choice(options, "format", "xlsx", {"xlsx", "csv", "ods", "json"})
     encoding = choice(options, "encoding", "utf-8", {"utf-8", "utf-8-sig", "latin-1", "cp1252"})
     separator = choice(options, "separator", ",", {",", ";", "\t"})
     split_sheets = bool(options.get("split_sheets")) and fmt == "csv"
@@ -848,6 +856,27 @@ def office_jobs(paths, output, op, options):
             text = decode_csv(path, encoding)
             source = work / "source.csv"
             source.write_text(text, encoding="utf-8")
+        elif path.suffix == ".json":
+            source = work / "source.csv"
+            write_csv(source, json_rows(path), ",", "utf-8")
+        if fmt == "json":
+            table = source if source.suffix == ".csv" else None
+            if table is None:
+                command(["libreoffice", "-env:UserInstallation=" + profile.as_uri(), "--headless", "--nologo", "--nodefault", "--nolockcheck", "--convert-to", "csv:Text - txt - csv (StarCalc):44,34,76", "--outdir", work, source], log_path=log_path)
+                produced = list(work.glob("*.csv"))
+                if len(produced) != 1:
+                    raise ValueError("conversion_failed")
+                table = produced[0]
+            dest = output / f"document-{i+1}.json"
+            dest.write_text(json.dumps(csv_records(table), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            continue
+        if fmt == "csv" and source.suffix == ".csv":
+            dest = output / f"document-{i+1}.csv"
+            text = source.read_text(encoding="utf-8", errors="replace")
+            if separator != ",":
+                text = text.replace(",", separator)
+            dest.write_text(text, encoding="utf-8-sig" if encoding == "utf-8-sig" else encoding)
+            continue
         convert = fmt
         if fmt == "csv":
             convert = "csv:Text - txt - csv (StarCalc):44,34,76"
@@ -882,6 +911,48 @@ def office_jobs(paths, output, op, options):
             dest.write_text(text, encoding="utf-8-sig" if encoding == "utf-8-sig" else encoding)
         else:
             shutil.move(str(produced[0]), dest)
+
+
+def json_rows(path):
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError("damaged_file") from exc
+    if isinstance(payload, dict):
+        payload = [payload]
+    if not isinstance(payload, list) or len(payload) > 5000:
+        raise ValueError("invalid_file")
+    rows = []
+    headers = []
+    for item in payload:
+        if isinstance(item, dict):
+            item = {str(key): value for key, value in item.items()}
+            for key in item:
+                if key not in headers:
+                    headers.append(key)
+            rows.append(item)
+        elif isinstance(item, list):
+            rows.append({str(index): value for index, value in enumerate(item)})
+            for index in range(len(item)):
+                if str(index) not in headers:
+                    headers.append(str(index))
+        else:
+            raise ValueError("invalid_file")
+    if not headers:
+        headers = ["value"]
+    return [headers] + [[("" if row.get(key) is None else str(row.get(key))) for key in headers] for row in rows]
+
+
+def write_csv(path, rows, separator, encoding):
+    with path.open("w", encoding=encoding if encoding != "utf-8-sig" else "utf-8-sig", newline="") as handle:
+        for row in rows:
+            handle.write(separator.join(csv_escape(cell, separator) for cell in row) + "\n")
+
+
+def csv_records(path):
+    import csv
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
 
 
 def csv_escape(value, separator):

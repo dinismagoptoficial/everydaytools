@@ -223,7 +223,7 @@ test("registration and login use separate personal file lists", async ({
   ).toHaveCount(0);
 });
 
-test("phone upload is available before a file is chosen", async ({ page }) => {
+test("phone upload stays on the home page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: /^(Language|Idioma)$/ }).selectOption("pt-PT");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
@@ -235,13 +235,22 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Converter", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Converter", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Início", exact: true }).click();
   await page.getByRole("button", { name: "Juntar PDFs" }).click();
   await expect(
     page.getByRole("heading", { name: "Juntar PDFs", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Escolher ficheiro", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Início", exact: true }).click();
   await page
     .getByRole("button", { name: "Enviar do telemóvel", exact: true })
     .click();
@@ -250,8 +259,10 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText(/\/phone\//)).toBeVisible();
   const phoneUrl = await page.locator(".phone-qr .muted").innerText();
+  expect(phoneUrl).not.toMatch(/127\.0\.0\.1|localhost/);
   const phone = await page.context().browser()!.newPage();
-  await phone.goto(phoneUrl);
+  const phonePath = new URL(phoneUrl);
+  await phone.goto("http://127.0.0.1:8087" + phonePath.pathname + phonePath.search);
   await phone.setInputFiles("#file", {
     name: "IMG_1234.PNG",
     mimeType: "image/png",
@@ -269,6 +280,16 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Ficheiros", exact: true }),
   ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Escolher ficheiro", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Tirar fotografia", exact: true }),
+  ).toBeVisible();
   await expect
     .poll(async () =>
       page.evaluate(async () => {
@@ -280,4 +301,18 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
       }),
     )
     .toBe(0);
+});
+
+test("old PDF page opens Convert", async ({ page }) => {
+  await page.goto("/pdf");
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  await page.getByLabel(/^Palavra-passe/).fill(password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Converter", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Juntar PDFs", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "PDF", exact: true })).toHaveCount(0);
 });

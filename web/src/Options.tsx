@@ -219,7 +219,7 @@ export default function Options({
                 ? selectField(
                     "format",
                     t("Formato de saída", "Output format"),
-                    ["original", "jpg", "png", "webp", "avif"],
+                    ["original", "jpg", "png", "webp", "avif", "tiff", "gif", "bmp", "ico"],
                     "original",
                     [
                       t(
@@ -230,12 +230,16 @@ export default function Options({
                       "PNG",
                       "WEBP",
                       "AVIF",
+                      "TIFF",
+                      "GIF",
+                      "BMP",
+                      "ICO",
                     ],
                   )
                 : selectField(
                     "format",
                     t("Formato de saída", "Output format"),
-                    ["jpg", "png", "webp", "avif"],
+                    ["jpg", "png", "webp", "avif", "tiff", "gif", "bmp", "ico"],
                     "webp",
                   ))}
             {isImage &&
@@ -699,7 +703,7 @@ export default function Options({
                 {selectField(
                   "format",
                   t("Formato de saída", "Output format"),
-                  ["xlsx", "csv", "ods"],
+                  ["xlsx", "csv", "ods", "json"],
                   "xlsx",
                 )}
                 {selectField(
@@ -794,7 +798,7 @@ export default function Options({
             </button>
             {selected && selected !== "recipe" && (
               <button
-                className="secondary"
+                className="secondary recipe-save"
                 type="button"
                 disabled={busy}
                 onClick={async () => {

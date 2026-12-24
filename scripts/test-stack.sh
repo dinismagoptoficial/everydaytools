@@ -9,7 +9,7 @@ port="${TEST_PORT:-8087}"
 
 case "${1:-up}" in
   up)
-    PORT="$port" BIND_ADDRESS=127.0.0.1 COOKIE_SECURE=false \
+    PORT="$port" BIND_ADDRESS=127.0.0.1 COOKIE_SECURE=false EVERYDAY_LANDLOCK="${EVERYDAY_LANDLOCK:-}" \
       docker compose -p "$project" up -d --build --wait --wait-timeout 300
     echo "Test installation: http://127.0.0.1:$port"
     echo 'Run the Playwright tests first; they create the account used by tests/docker_smoke.py.'

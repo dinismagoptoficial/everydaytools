@@ -343,6 +343,14 @@ export default function Admin({
                   <dt>{t("Base de dados", "Database")}</dt>
                   <dd>SQLite</dd>
                 </div>
+                <div>
+                  <dt>{t("Isolamento", "Isolation")}</dt>
+                  <dd>
+                    {data.system.landlock
+                      ? "Landlock"
+                      : t("Sem Landlock, com os outros limites", "No Landlock, other limits stay on")}
+                  </dd>
+                </div>
               </dl>
               <p className="notice">
                 <ShieldCheck size={18} />

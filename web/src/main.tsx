@@ -168,6 +168,11 @@ function Application({
         setJobs(recent);
         setUser(me);
         if (initialFeedbackId.current && me.role !== "ADMIN") setPage("home");
+        if (location.pathname === "/pdf" || location.hash === "#pdf" || location.hash === "#convert") {
+          setPage("convert");
+          if (location.pathname === "/pdf" || location.hash === "#pdf")
+            history.replaceState(null, "", "/#convert");
+        }
       } catch (e) {
         if ((e as Error).message === "unauthorized") setUser(null);
         else throw e;
@@ -406,7 +411,6 @@ function Application({
   }
   const nav = [
     { id: "home", label: t("Início", "Home"), icon: Home },
-    { id: "pdf", label: "PDF", icon: FileText },
     { id: "convert", label: t("Converter", "Convert"), icon: ArrowLeftRight },
     { id: "everyday", label: t("Dia a dia", "Everyday tools"), icon: Wrench },
     {
@@ -427,7 +431,7 @@ function Application({
   function group(tool: Tool) {
     if (tool.id === "images_pdf" || tool.id === "scan_pdf" || tool.id.startsWith("pdf_"))
       return "pdf";
-    if (tool.id === "sheet_convert" || tool.id.startsWith("office_")) return "office";
+    if (tool.id === "sheet_convert" || tool.id === "cad_pdf" || tool.id.startsWith("office_")) return "office";
     if (tool.id.startsWith("image_")) return "image";
     if (tool.id.startsWith("video_")) return "video";
     if (tool.id.startsWith("audio_")) return "audio";
@@ -435,16 +439,10 @@ function Application({
     if (["compress_target", "clean_share", "recipe"].includes(tool.id)) return "share";
     return tool.id.split("_")[0];
   }
-  const visible = tools.filter(
-    (tool) =>
-      (page === "pdf"
-        ? group(tool) === "pdf"
-        : page === "convert"
-          ? group(tool) !== "pdf"
-          : true) &&
-      (copy(tool.id) + " " + copy(tool.id, true))
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+  const visible = tools.filter((tool) =>
+    (copy(tool.id) + " " + copy(tool.id, true))
+      .toLowerCase()
+      .includes(search.toLowerCase()),
   );
   const displayed = visible;
   const languageSelector = (
@@ -660,13 +658,11 @@ function Application({
                 >
                   {t("Tirar fotografia", "Take a photo")}
                 </button>
-                <PhoneLink onReady={(job) => void openPhoneJob(job)} />
               </div>
             </section>
           )}
           {page === "task" && active && (
             <>
-            <PhoneLink jobId={active.id} onReady={(job) => void openPhoneJob(job)} />
             <Options
               key={active.id}
               job={active}
@@ -685,16 +681,14 @@ function Application({
             />
             </>
           )}
-          {["home", "pdf", "convert"].includes(page) && (
+          {["home", "convert"].includes(page) && (
             <>
               <div className="page-heading">
                 <div>
                   <h1>
                     {page === "home"
                       ? t("Ficheiros", "Files")
-                      : page === "pdf"
-                        ? "PDF"
-                        : t("Converter", "Convert")}
+                      : t("Converter", "Convert")}
                   </h1>
                 </div>
               </div>
@@ -739,7 +733,7 @@ function Application({
                     >
                       {t("Tirar fotografia", "Take a photo")}
                     </button>
-                    <PhoneLink onReady={(job) => void openPhoneJob(job)} />
+                    {page === "home" && <PhoneLink onReady={(job) => void openPhoneJob(job)} />}
                   </div>
                 )}
               </div>
@@ -755,8 +749,6 @@ function Application({
                   />
                 </div>
                 {groups
-                  .filter((g) => page !== "convert" || g.id !== "pdf")
-                  .filter((g) => page !== "pdf" || g.id === "pdf")
                   .map((g) => {
                     const items = displayed.filter((tool) => group(tool) === g.id);
                     if (!items.length) return null;
@@ -966,7 +958,7 @@ function Application({
         id="camera-input"
         onChange={(e) => void upload(Array.from(e.target.files || []))}
       />
-      {uploading !== null && !["home", "pdf", "convert"].includes(page) && (
+      {uploading !== null && !["home", "convert"].includes(page) && (
         <div className="toast" role="status">
           {t("A enviar ficheiros…", "Uploading files…")} {uploading}%
         </div>
@@ -1263,21 +1255,20 @@ function JobList({
 }
 
 function PhoneLink({
-  jobId,
   onReady,
 }: {
-  jobId?: string;
   onReady: (job: Job) => void;
 }) {
   const t = useText();
+  const errorText = useError();
   const lang = useContext(LanguageContext);
   const [url, setUrl] = useState("");
   const [qr, setQr] = useState("");
-  const [jobIdState, setJobIdState] = useState(jobId || "");
+  const [jobIdState, setJobIdState] = useState("");
   const [error, setError] = useState("");
   const createdHere = useRef(false);
   const received = useRef(false);
-  const activeId = useRef(jobId || "");
+  const activeId = useRef("");
   async function discard(id: string) {
     try {
       const job = await api<Job>("/jobs/" + id);
@@ -1289,29 +1280,30 @@ function PhoneLink({
   async function create() {
     setError("");
     try {
-      if (!jobId && createdHere.current && activeId.current && !received.current) {
+      if (createdHere.current && activeId.current && !received.current) {
         await discard(activeId.current);
       }
-      const result = jobId
-        ? await api<{ id: string; path: string; url?: string }>("/jobs/" + jobId + "/phone-link", "POST")
-        : await api<{ id: string; path: string; url?: string }>("/jobs/phone", "POST");
+      const result = await api<{ id: string; path: string; url?: string }>("/jobs/phone", "POST");
       const address = (result.url || location.origin + result.path) + (lang === "pt-PT" ? "?lang=pt-PT" : "");
-      if (!jobId) createdHere.current = true;
+      createdHere.current = true;
       activeId.current = result.id;
       setJobIdState(result.id);
       setUrl(address);
       const qrcode = await import("qrcode");
       setQr(await qrcode.toDataURL(address, { width: 220, margin: 1 }));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText((e as Error).message));
     }
   }
   useEffect(() => {
     if (!jobIdState || !qr) return;
     const timer = window.setInterval(() => {
-      void api<Job>("/jobs/" + jobIdState)
-        .then((job) => {
-          if (job.files.some((file) => file.uploaded)) {
+      void Promise.all([
+        api<Job>("/jobs/" + jobIdState),
+        api<{ open: boolean }>("/jobs/" + jobIdState + "/phone"),
+      ])
+        .then(([job, status]) => {
+          if (job.files.some((file) => file.uploaded) && !status.open) {
             received.current = true;
             onReady(job);
           }
@@ -1339,7 +1331,7 @@ function PhoneLink({
           {url && <p className="muted">{url}</p>}
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error phone-error">{error}</p>}
     </div>
   );
 }

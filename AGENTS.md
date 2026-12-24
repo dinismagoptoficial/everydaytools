@@ -10,7 +10,7 @@ Pick one path. Do not mix them on the same machine.
 
 ### Linux server
 
-Needs Linux 5.13 or later with Landlock enabled, amd64 or arm64, and apt, dnf, yum, zypper, pacman or apk. About 4 GB of RAM. Docker is installed if it is missing.
+Needs amd64 or arm64, and apt, dnf, yum, zypper, pacman or apk. About 4 GB of RAM. Docker is installed if it is missing. Landlock is used when the kernel has it. On an older kernel the installer continues and conversions use the other isolation limits.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dinismagoptoficial/everydaytools/main/install.sh | sudo bash
@@ -35,7 +35,7 @@ The app listens on port 8080. Open `http://NAS-IP:8080`. Do not use DSM ports 50
 
 Default limits need about 4 GB of RAM. On a 2 GB NAS add `-f compose.low-memory.yaml`.
 
-DSM kernels are 3.10, 4.4 or 5.10. Landlock needs 5.13. The site can start, conversions fail. Check `uname -r`.
+DSM kernels do not provide Landlock. The site starts and conversions use the other isolation limits. Check `uname -r` if you want to confirm.
 
 To update, refresh the repository and build again. Leave the data folder in place. Back up that folder, including `database/secret.key`.
 

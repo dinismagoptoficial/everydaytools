@@ -117,10 +117,14 @@ run('sheet.xlsx', sheet, 'office_pdf')
 run('sheet.xlsx', sheet, 'sheet_convert', {'format': 'ods'})
 csv = run('sheet.xlsx', sheet, 'sheet_convert', {'format': 'csv'})[0][1]
 assert b'Everyday Tools' in csv and b'42' in csv
-for fmt in ['png', 'webp', 'avif']:
+payload = run('rows.json', b'[{"name":"Everyday Tools","count":"42"}]', 'sheet_convert', {'format': 'csv'})[0][1]
+assert b'Everyday Tools' in payload
+back = run('rows.csv', payload, 'sheet_convert', {'format': 'json'})[0][1]
+assert b'Everyday Tools' in back
+for fmt in ['png', 'webp', 'avif', 'tiff', 'gif', 'bmp', 'ico']:
     converted = run('photo.png', png, 'image_convert', {'format': fmt})[0][1]
     with Image.open(io.BytesIO(converted)) as out:
-        assert out.size == (320, 240)
+        assert out.size == ((256, 192) if fmt == 'ico' else (320, 240))
 svg = run('drawing.svg', b'<svg xmlns="http://www.w3.org/2000/svg" width="240" height="120"><rect width="240" height="120" fill="red"/></svg>', 'image_convert', {'format': 'png'})[0][1]
 with Image.open(io.BytesIO(svg)) as out:
     assert out.width == 2 * out.height
