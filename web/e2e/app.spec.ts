@@ -223,7 +223,7 @@ test("registration and login use separate personal file lists", async ({
   ).toHaveCount(0);
 });
 
-test("phone upload is available before a file is chosen", async ({ page }) => {
+test("phone upload stays on the home page", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("combobox", { name: /^(Language|Idioma)$/ }).selectOption("pt-PT");
   await page.getByLabel("E-mail", { exact: true }).fill(email);
@@ -235,13 +235,22 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Converter", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Converter", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Início", exact: true }).click();
   await page.getByRole("button", { name: "Juntar PDFs" }).click();
   await expect(
     page.getByRole("heading", { name: "Juntar PDFs", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Escolher ficheiro", exact: true }),
-  ).toBeVisible();
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: "Início", exact: true }).click();
   await page
     .getByRole("button", { name: "Enviar do telemóvel", exact: true })
     .click();

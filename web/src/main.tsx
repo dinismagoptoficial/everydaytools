@@ -658,7 +658,6 @@ function Application({
                 >
                   {t("Tirar fotografia", "Take a photo")}
                 </button>
-                <PhoneLink onReady={(job) => void openPhoneJob(job)} />
               </div>
             </section>
           )}
@@ -734,7 +733,7 @@ function Application({
                     >
                       {t("Tirar fotografia", "Take a photo")}
                     </button>
-                    <PhoneLink onReady={(job) => void openPhoneJob(job)} />
+                    {page === "home" && <PhoneLink onReady={(job) => void openPhoneJob(job)} />}
                   </div>
                 )}
               </div>
@@ -1256,10 +1255,8 @@ function JobList({
 }
 
 function PhoneLink({
-  jobId,
   onReady,
 }: {
-  jobId?: string;
   onReady: (job: Job) => void;
 }) {
   const t = useText();
@@ -1267,11 +1264,11 @@ function PhoneLink({
   const lang = useContext(LanguageContext);
   const [url, setUrl] = useState("");
   const [qr, setQr] = useState("");
-  const [jobIdState, setJobIdState] = useState(jobId || "");
+  const [jobIdState, setJobIdState] = useState("");
   const [error, setError] = useState("");
   const createdHere = useRef(false);
   const received = useRef(false);
-  const activeId = useRef(jobId || "");
+  const activeId = useRef("");
   async function discard(id: string) {
     try {
       const job = await api<Job>("/jobs/" + id);
@@ -1283,14 +1280,12 @@ function PhoneLink({
   async function create() {
     setError("");
     try {
-      if (!jobId && createdHere.current && activeId.current && !received.current) {
+      if (createdHere.current && activeId.current && !received.current) {
         await discard(activeId.current);
       }
-      const result = jobId
-        ? await api<{ id: string; path: string; url?: string }>("/jobs/" + jobId + "/phone-link", "POST")
-        : await api<{ id: string; path: string; url?: string }>("/jobs/phone", "POST");
+      const result = await api<{ id: string; path: string; url?: string }>("/jobs/phone", "POST");
       const address = (result.url || location.origin + result.path) + (lang === "pt-PT" ? "?lang=pt-PT" : "");
-      if (!jobId) createdHere.current = true;
+      createdHere.current = true;
       activeId.current = result.id;
       setJobIdState(result.id);
       setUrl(address);
@@ -1303,9 +1298,12 @@ function PhoneLink({
   useEffect(() => {
     if (!jobIdState || !qr) return;
     const timer = window.setInterval(() => {
-      void api<Job>("/jobs/" + jobIdState)
-        .then((job) => {
-          if (job.files.some((file) => file.uploaded)) {
+      void Promise.all([
+        api<Job>("/jobs/" + jobIdState),
+        api<{ open: boolean }>("/jobs/" + jobIdState + "/phone"),
+      ])
+        .then(([job, status]) => {
+          if (job.files.some((file) => file.uploaded) && !status.open) {
             received.current = true;
             onReady(job);
           }

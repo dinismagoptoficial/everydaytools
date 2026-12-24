@@ -129,6 +129,13 @@ def initialize():
                 );
                 PRAGMA user_version=6;
             """)
+        if db.execute("PRAGMA user_version").fetchone()[0] < 7:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(phone_links)")}
+            if "session_hash" not in columns:
+                db.execute("ALTER TABLE phone_links ADD COLUMN session_hash TEXT NOT NULL DEFAULT ''")
+            if "used" not in columns:
+                db.execute("ALTER TABLE phone_links ADD COLUMN used INTEGER NOT NULL DEFAULT 0")
+            db.execute("PRAGMA user_version=7")
         from .secrets import migrate_imap_password, migrate_smtp_password
         migrate_smtp_password(db)
         migrate_imap_password(db)

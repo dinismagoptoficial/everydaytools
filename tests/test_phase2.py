@@ -133,6 +133,59 @@ def test_phone_link_uses_the_lan_host_when_the_browser_is_on_localhost(admin_cli
     assert link["url"].startswith("http://everyday-tools.local:8087/phone/")
 
 
+def phone_png():
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), "blue").save(buf, "PNG")
+    return buf.getvalue()
+
+
+def phone_headers(token, name="foto.png"):
+    return {"X-Phone-Token": token, "X-Filename": name, "Content-Type": "application/octet-stream"}
+
+
+def test_phone_link_expires_and_cannot_be_reused(admin_client):
+    from app.db import connect
+    link = admin_client.post("/api/jobs/phone").json()
+    token = link["token"]
+    assert admin_client.post("/api/phone/" + token + "/files", content=phone_png(), headers=phone_headers(token)).status_code == 200
+    assert admin_client.post("/api/phone/" + token + "/done", headers={"X-Phone-Token": token}).status_code == 200
+    reused = admin_client.post("/api/phone/" + token + "/files", content=phone_png(), headers=phone_headers(token))
+    assert reused.status_code == 410
+    again = admin_client.post("/api/jobs/phone").json()
+    with connect(True) as db:
+        db.execute("UPDATE phone_links SET expires=0 WHERE job_id=?", (again["id"],))
+    expired = admin_client.post("/api/phone/" + again["token"] + "/files", content=phone_png(), headers=phone_headers(again["token"]))
+    assert expired.status_code == 410
+    assert admin_client.get("/phone/" + again["token"]).status_code == 410
+
+
+def test_phone_status_rejects_another_session(admin_client):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    link = admin_client.post("/api/jobs/phone").json()
+    assert admin_client.get("/api/jobs/" + link["id"] + "/phone").json() == {"open": True}
+    with TestClient(app, headers={"X-Requested-With": "EverydayTools"}) as other:
+        login = other.post("/api/login", json={"email": "admin@example.test", "password": "good-test-password"})
+        assert login.status_code == 200
+        other.headers["X-CSRF-Token"] = other.get("/api/me").json()["csrf"]
+        assert other.get("/api/jobs/" + link["id"] + "/phone").status_code == 404
+        assert other.get("/api/jobs/" + link["id"]).status_code == 200
+
+
+def test_phone_upload_rejects_oversized_and_invalid_files(admin_client):
+    prefs = admin_client.get("/api/admin").json()["settings"]
+    prefs["max_upload_mb"] = 1
+    assert admin_client.put("/api/admin/settings", json=prefs).status_code == 200
+    link = admin_client.post("/api/jobs/phone").json()
+    token = link["token"]
+    huge = admin_client.post("/api/phone/" + token + "/files", content=b"x" * (1024 * 1024 + 10), headers=phone_headers(token))
+    assert huge.status_code == 413
+    bad = admin_client.post("/api/phone/" + token + "/files", content=b"MZ-not-a-png", headers=phone_headers(token))
+    assert bad.status_code == 400
+    job = admin_client.get("/api/jobs/" + link["id"]).json()
+    assert job["files"] == []
+
+
 def test_language_choice_is_saved_on_the_account(admin_client):
     assert admin_client.put("/api/me/language", json={"language": "en"}).status_code == 200
     assert admin_client.get("/api/me").json()["language"] == "en"

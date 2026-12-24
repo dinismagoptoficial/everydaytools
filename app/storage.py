@@ -142,6 +142,7 @@ def cleanup():
     for job_id in expired:
         delete_job(job_id)
     with connect(True) as db:
+        db.execute("DELETE FROM phone_links WHERE expires<=? OR used=1", (now,))
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
         db.execute("DELETE FROM resets WHERE expires<=?", (now,))
         db.execute("DELETE FROM rate_limits WHERE expires<=?", (now,))

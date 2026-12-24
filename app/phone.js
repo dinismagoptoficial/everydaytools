@@ -47,5 +47,12 @@ document.getElementById("send").onclick = async () => {
       return;
     }
   }
-  status.textContent = copy.done;
+  const finished = await fetch("/api/phone/" + token + "/done", {
+    method: "POST",
+    headers: {
+      "X-Requested-With": "EverydayTools",
+      "X-Phone-Token": token,
+    },
+  });
+  status.textContent = finished.ok ? copy.done : copy.failed;
 };
