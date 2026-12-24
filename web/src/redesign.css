@@ -268,6 +268,11 @@ main {
 .phone-link {
   display: contents;
 }
+@media (max-width: 700px), (pointer: coarse) {
+  .phone-link {
+    display: none;
+  }
+}
 .phone-qr {
   flex-basis: 100%;
   margin-top: 8px;

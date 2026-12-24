@@ -131,6 +131,14 @@ def test_phone_link_uses_the_lan_host_when_the_browser_is_on_localhost(admin_cli
     monkeypatch.setenv("LAN_HOST", "everyday-tools.local")
     link = admin_client.post("/api/jobs/phone", headers={"Host": "127.0.0.1:8087"}).json()
     assert link["url"].startswith("http://everyday-tools.local:8087/phone/")
+    assert "127.0.0.1" not in link["url"]
+
+
+def test_phone_link_does_not_keep_loopback_when_a_lan_address_exists(admin_client, monkeypatch):
+    monkeypatch.delenv("LAN_HOST", raising=False)
+    monkeypatch.setattr("app.main.detected_lan_host", lambda: "192.168.1.20")
+    link = admin_client.post("/api/jobs/phone", headers={"Host": "127.0.0.1:8087"}).json()
+    assert link["url"].startswith("http://192.168.1.20:8087/phone/")
 
 
 def phone_png():

@@ -259,8 +259,10 @@ test("phone upload stays on the home page", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByText(/\/phone\//)).toBeVisible();
   const phoneUrl = await page.locator(".phone-qr .muted").innerText();
+  expect(phoneUrl).not.toMatch(/127\.0\.0\.1|localhost/);
   const phone = await page.context().browser()!.newPage();
-  await phone.goto(phoneUrl);
+  const phonePath = new URL(phoneUrl);
+  await phone.goto("http://127.0.0.1:8087" + phonePath.pathname + phonePath.search);
   await phone.setInputFiles("#file", {
     name: "IMG_1234.PNG",
     mimeType: "image/png",
@@ -277,6 +279,16 @@ test("phone upload stays on the home page", async ({ page }) => {
   await page.getByRole("button", { name: "Início", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Ficheiros", exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    page.getByRole("button", { name: "Enviar do telemóvel", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Escolher ficheiro", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Tirar fotografia", exact: true }),
   ).toBeVisible();
   await expect
     .poll(async () =>

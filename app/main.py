@@ -5,6 +5,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import time
 import unicodedata
 from contextlib import asynccontextmanager
@@ -1119,6 +1120,21 @@ def phone_link_for_job(job_id: str, request: Request, user=Depends(security.sess
     return phone_payload(request, job_id, raw)
 
 
+def detected_lan_host():
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("1.1.1.1", 80))
+            address = sock.getsockname()[0]
+    except OSError:
+        return ""
+    if address.startswith("127.") or address == "0.0.0.0":
+        return ""
+    # A container address is not reachable from a phone on the LAN.
+    if Path("/.dockerenv").exists():
+        return ""
+    return address
+
+
 def phone_origin(request: Request):
     public = os.getenv("PUBLIC_URL", "").rstrip("/")
     if public:
@@ -1132,7 +1148,7 @@ def phone_origin(request: Request):
     elif host.count(":") == 1:
         port = host.split(":")[1]
     scheme = "https" if request.url.scheme == "https" else "http"
-    lan = os.getenv("LAN_HOST", "").strip()
+    lan = os.getenv("LAN_HOST", "").strip() or detected_lan_host()
     if hostname in {"localhost", "127.0.0.1", "::1"} and lan:
         host = lan if not port or port in {"80", "443"} else f"{lan}:{port}"
     return f"{scheme}://{host}"
