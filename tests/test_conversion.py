@@ -81,6 +81,85 @@ def test_safe_name_never_keeps_path_parts():
         assert cleaned
 
 
+def test_image_convert_writes_tiff_gif_bmp_and_ico(admin_client):
+    jid = upload(admin_client, png_bytes(size=(32, 32)), "mark.png")
+    for fmt in ("tiff", "gif", "bmp", "ico"):
+        admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "image_convert", "options": {"format": fmt}})
+        folder = finish(jid)
+        produced = next((folder / "output").glob(f"*.{fmt}"))
+        with Image.open(produced) as image:
+            assert image.size[0] > 0
+
+
+def test_ico_upload_converts_to_png(admin_client):
+    buf = io.BytesIO()
+    Image.new("RGBA", (32, 32), "navy").save(buf, format="ICO", sizes=[(32, 32)])
+    jid = upload(admin_client, buf.getvalue(), "favicon.ico")
+    admin_client.post(f"/api/jobs/{jid}/run", json={"operation": "image_convert", "options": {"format": "png"}})
+    folder = finish(jid)
+    with Image.open(next((folder / "output").glob("*.png"))) as image:
+        assert image.size == (32, 32)
+
+
+def test_json_and_csv_convert_both_ways(tmp_path):
+    source = tmp_path / "rows.json"
+    source.write_text('[{"name":"Everyday Tools","count":"42"}]', encoding="utf-8")
+    output = tmp_path / "out"
+    output.mkdir()
+    processors.office_jobs([source], output, "sheet_convert", {"format": "csv"})
+    csv_text = (output / "document-1.csv").read_text(encoding="utf-8")
+    assert "Everyday Tools" in csv_text and "42" in csv_text
+    second = tmp_path / "second"
+    second.mkdir()
+    back = second / "rows.csv"
+    back.write_text(csv_text, encoding="utf-8")
+    again = second / "json-out"
+    again.mkdir()
+    processors.office_jobs([back], again, "sheet_convert", {"format": "json"})
+    rows = __import__("json").loads((again / "document-1.json").read_text(encoding="utf-8"))
+    assert rows[0]["name"] == "Everyday Tools"
+
+
+def test_recipe_runs_each_step_on_the_previous_output(tmp_path, pdf_bytes):
+    import json
+    folder = tmp_path / "job"
+    (folder / "input").mkdir(parents=True)
+    (folder / "input" / "0.pdf").write_bytes(pdf_bytes)
+    processors.process({
+        "operation": "recipe",
+        "options": json.dumps({"steps": [
+            {"operation": "pdf_rotate", "options": {}},
+            {"operation": "pdf_text", "options": {}},
+        ]}),
+        "files": json.dumps([{"name": "document.pdf", "ext": "pdf", "size": len(pdf_bytes), "uploaded": True}]),
+    }, folder)
+    text = next((folder / "output").glob("*.txt")).read_text(encoding="utf-8")
+    assert "Private text" in text
+
+
+def test_video_frame_writes_the_chosen_image_format(tmp_path):
+    import subprocess
+    source = tmp_path / "clip.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=64x48:d=1",
+         "-c:v", "libx264", "-pix_fmt", "yuv420p", str(source)],
+        check=True,
+    )
+    output = tmp_path / "out"
+    output.mkdir()
+    processors.media_jobs([source], output, "video_frame", {"start": 0, "format": "png"})
+    frame = output / "media-1.png"
+    assert frame.is_file() and frame.stat().st_size > 0
+    with Image.open(frame) as image:
+        assert image.format == "PNG"
+
+
+def test_old_pdf_page_redirects_to_convert(client):
+    response = client.get("/pdf", follow_redirects=False)
+    assert response.status_code == 302
+    assert response.headers["location"] == "/#convert"
+
+
 def test_reserve_bytes_are_smaller_than_the_old_floor():
     from app.resources import reserve_bytes
     small = reserve_bytes(1024, "LIGHT")

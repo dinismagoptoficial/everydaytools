@@ -142,6 +142,9 @@ def cleanup():
     for job_id in expired:
         delete_job(job_id)
     with connect(True) as db:
+        # Keep a used link until it expires. The computer polls this row to see
+        # that the phone finished. Deleting it immediately made that poll miss the file.
+        db.execute("DELETE FROM phone_links WHERE expires<=?", (now,))
         db.execute("DELETE FROM sessions WHERE expires<=?", (now,))
         db.execute("DELETE FROM resets WHERE expires<=?", (now,))
         db.execute("DELETE FROM rate_limits WHERE expires<=?", (now,))
@@ -220,6 +223,12 @@ def validate_file(path: Path, ext: str):
             valid = False
     elif ext in {"txt", "csv", "html", "rtf", "md"}:
         valid = b"\x00" not in header and not header.startswith(b"MZ")
+    elif ext == "json":
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+            valid = True
+        except (OSError, UnicodeError, json.JSONDecodeError):
+            valid = False
     elif ext == "dxf":
         valid = header.startswith(b"AutoCAD Binary DXF") or b"SECTION" in header
     elif ext == "dwg":
@@ -241,7 +250,7 @@ def validate_file(path: Path, ext: str):
 MEDIA_MIME = {
     "jpg": {"image/jpeg"}, "jpeg": {"image/jpeg"}, "png": {"image/png"},
     "gif": {"image/gif"}, "webp": {"image/webp"}, "bmp": {"image/bmp", "image/x-ms-bmp"},
-    "tiff": {"image/tiff"}, "avif": {"image/avif"},
+    "tiff": {"image/tiff"}, "avif": {"image/avif"}, "ico": {"image/x-icon", "image/vnd.microsoft.icon"},
     "heic": {"image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"},
     "heif": {"image/heif", "image/heic", "image/heif-sequence", "image/heic-sequence"},
     "mp4": {"video/mp4"}, "mov": {"video/quicktime"}, "mkv": {"video/x-matroska"},
@@ -260,7 +269,7 @@ MEDIA_MIME = {
 }
 IMAGE_FORMATS = {
     "jpg": {"JPEG"}, "jpeg": {"JPEG"}, "png": {"PNG"}, "gif": {"GIF"}, "webp": {"WEBP"},
-    "bmp": {"BMP"}, "tiff": {"TIFF"}, "avif": {"AVIF"}, "heic": {"HEIF", "HEIC"}, "heif": {"HEIF", "HEIC"},
+    "bmp": {"BMP"}, "tiff": {"TIFF"}, "avif": {"AVIF"}, "heic": {"HEIF", "HEIC"}, "heif": {"HEIF", "HEIC"}, "ico": {"ICO"},
 }
 MEDIA_SIGNATURES = {"gz": [b"\x1f\x8b"], "7z": [b"7z\xbc\xaf\x27\x1c"], "mp3": [b"ID3", b"\xff"],
                     "flac": [b"fLaC"], "wav": [b"RIFF"], "ogg": [b"OggS"], "opus": [b"OggS"], "aac": [b"\xff"],

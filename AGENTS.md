@@ -10,7 +10,7 @@ Pick one path. Do not mix them on the same machine.
 
 ### Linux server
 
-Needs Linux 5.13 or later with Landlock enabled, amd64 or arm64, and apt, dnf, yum, zypper, pacman or apk. About 4 GB of RAM. Docker is installed if it is missing.
+Needs amd64 or arm64, and apt, dnf, yum, zypper, pacman or apk. About 4 GB of RAM. Docker is installed if it is missing. Landlock is used when the kernel has it. On an older kernel the installer continues and conversions use the other isolation limits.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dinismagoptoficial/everydaytools/main/install.sh | sudo bash
@@ -35,13 +35,13 @@ The app listens on port 8080. Open `http://NAS-IP:8080`. Do not use DSM ports 50
 
 Default limits need about 4 GB of RAM. On a 2 GB NAS add `-f compose.low-memory.yaml`.
 
-DSM kernels are 3.10, 4.4 or 5.10. Landlock needs 5.13. The site can start, conversions fail. Check `uname -r`.
+DSM kernels do not provide Landlock. The site starts and conversions use the other isolation limits. Check `uname -r` if you want to confirm.
 
 To update, refresh the repository and build again. Leave the data folder in place. Back up that folder, including `database/secret.key`.
 
 ### Plain Docker Compose
 
-Needs Docker Engine, the Compose plugin, and Landlock.
+Needs Docker Engine and the Compose plugin. Landlock is used when the kernel has it.
 
 ```bash
 cp .env.example .env
@@ -73,7 +73,7 @@ sudo everyday-tools backup
 
 Automatic updates are off. `sudo everyday-tools auto-update on` needs systemd.
 
-Restore: stop `web` and `worker`, copy `database.sqlite3` from the archive to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services. Keep `secret.key` with the backup. Without it, encrypted SMTP and IMAP passwords cannot be read. If `EVERYDAY_SECRET_KEY` is set in `.env`, that value is the key instead.
+Restore: stop `web` and `worker`, copy `database.sqlite3` from the archive to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services. The first start sets those files back to the container user. Keep `secret.key` with the backup. Without it, encrypted SMTP and IMAP passwords cannot be read. If `EVERYDAY_SECRET_KEY` is set in `.env`, that value is the key instead.
 
 On Synology, back up `/volume1/docker/everyday-tools/data`. The live database is `database/everyday.sqlite3` and the key is `database/secret.key` under that folder.
 
@@ -102,7 +102,7 @@ On Synology, run those from the repository folder with `-f compose.synology.yaml
 
 - Port already taken: set `PORT` in `.env` and recreate the containers. Synology is already on 8080.
 - `.local` does not resolve: use the IP. mDNS needs Avahi and UDP 5353. If ufw is active: `sudo ufw allow 5353/udp`. Check `systemctl status everyday-tools-mdns`.
-- Health check fails: read the logs. Landlock missing or disabled makes converters fail. The kernel needs Linux 5.13 or later.
+- Health check fails: read the logs. If Landlock is missing, `/api/health` reports `"landlock": false` and conversions still run with the other isolation limits.
 - Docker permission errors: use sudo, or add the user to the `docker` group and sign in again.
 - First start is slow: the image includes LibreOffice, FFmpeg, OCR and CAD tools.
 

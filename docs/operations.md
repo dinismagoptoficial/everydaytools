@@ -22,6 +22,8 @@ The update writes a backup under `backups/`, including `secret.key` when that fi
 
 On a LAN, HTTP is enough. For a public name, terminate HTTPS on a reverse proxy and set `PORT`, `BIND_ADDRESS`, `COOKIE_SECURE`, `TRUSTED_PROXY_IPS` and `PUBLIC_URL` in `.env`. Details for Nginx Proxy Manager are the same as before: point the proxy at the host port, and never set `TRUSTED_PROXY_IPS=*`.
 
+On Synology, QuickConnect will not open this app. Use the DSM reverse proxy, Tailscale, or Cloudflare Tunnel, as described in the README. Leave the login on.
+
 ## Limits
 
 Defaults live in `.env` until setup finishes. After that, retention, quotas and concurrency are changed in Administration. Container CPU and memory stay in `.env`.
@@ -44,9 +46,9 @@ IMAP intake stays off. An administrator can enable it with `PUT /api/admin/imap`
 sudo everyday-tools backup
 ```
 
-Restore accounts and settings from the archive. Stop `web` and `worker`, copy `database.sqlite3` to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services again. Keep `secret.key` with the backup. Documents are not in the backup.
+Restore accounts and settings from the archive. Stop `web` and `worker`, copy `database.sqlite3` to `/data/database/everyday.sqlite3` and `secret.key` to `/data/database/secret.key`, then start the services again. The first start sets those files back to the container user. Keep `secret.key` with the backup. Documents are not in the backup.
 
-On Synology the data is in `/volume1/docker/everyday-tools/data`. Build with `docker compose -f compose.synology.yaml up -d --build`. There is no published GHCR image yet. DSM kernels do not provide Landlock, so conversions fail on those machines. See the README.
+On Synology the data is in `/volume1/docker/everyday-tools/data`. Build with `docker compose -f compose.synology.yaml up -d --build`. There is no published GHCR image yet. DSM kernels do not provide Landlock. Conversions still run, with the other isolation limits. See the README.
 
 ## Health
 

@@ -53,29 +53,36 @@ sudo everyday-tools backup
 
 ## Synology
 
-DSM 7.2 or later, with Container Manager. Copy this repository onto the NAS, for example under `/volume1/docker/everyday-tools/src`. Create the data folder `/volume1/docker/everyday-tools/data`. The folder can belong to your DSM user. The first start rewrites it for the container user 10001. Do not set PUID or PGID. This image does not read those variables.
+Needs DSM 7.2 or later and Container Manager.
 
-From the repository folder, over SSH:
+1. Download the project zip from GitHub and unpack it into `/volume1/docker/everyday-tools`. The folder should contain `compose.synology.yaml` and the `Dockerfile`. Git is not required.
+2. Create `/volume1/docker/everyday-tools/data`. The folder can belong to your DSM user. The first start sets it up for the container. Do not set PUID or PGID.
+3. In Container Manager, open Project, create a project, set the path to that folder, and paste `compose.synology.yaml`. Container Manager looks for `docker-compose.yml` unless you paste the file.
+4. Open `http://NAS-IP:8080`. Use the NAS IP or the NAS hostname. `everyday-tools.local` is not published on Synology.
 
-```bash
-sudo docker compose -f compose.synology.yaml up -d --build
-```
+The app uses port 8080 so it stays clear of DSM. There is no published image yet, so the project builds from the folder.
 
-Or in Container Manager: Project, Create, set the path to the repository folder, and paste `compose.synology.yaml`. Container Manager looks for `docker-compose.yml` by default, so paste the file or copy it to that name. The project builds the image from the repository. There is no published GHCR image yet. After the first `v*` tag, the release workflow will publish `linux/amd64` and `linux/arm64`.
-
-The app listens on port 8080. That avoids DSM ports 5000, 5001, 80 and 443. Open `http://NAS-IP:8080`. Use the NAS IP or the DSM hostname. `everyday-tools.local` is not published on Synology.
-
-The default stack wants about 4 GB of RAM. On a 2 GB model, add the low-memory file:
+On a NAS with about 2 GB of RAM, start it with the low-memory file:
 
 ```bash
 sudo docker compose -f compose.synology.yaml -f compose.low-memory.yaml up -d --build
 ```
 
-DSM kernels are older than Linux 5.13, so they do not provide Landlock. The site can start, but conversions fail until the kernel has Landlock. Check with `uname -r`.
+DSM kernels do not provide Landlock. Conversions still run, with the other isolation limits.
 
-To update, refresh the repository files and build the project again in Container Manager, or run the same Compose command. Leave the data folder in place.
+To update, replace the project files, keep the `data` folder, and build the project again.
 
 Back up `/volume1/docker/everyday-tools/data`. Keep `database/everyday.sqlite3` and `database/secret.key` together.
+
+QuickConnect only reaches DSM and Synology packages. It will not open this app.
+
+To use it away from home, pick one of these:
+
+1. DSM reverse proxy. Point your domain, or a Synology DDNS name, at the NAS and forward port 443. Add an HTTPS certificate in DSM. Then open Control Panel, Login Portal, Advanced, Reverse Proxy, and send that hostname to `http://127.0.0.1:8080`.
+2. Tailscale. Install the Tailscale package on the NAS, sign in, and open the NAS Tailscale address on port 8080.
+3. Cloudflare Tunnel. Point the tunnel at `http://127.0.0.1:8080`.
+
+Leave the Everyday Tools login on.
 
 ## License
 
