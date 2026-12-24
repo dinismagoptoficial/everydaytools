@@ -168,6 +168,11 @@ function Application({
         setJobs(recent);
         setUser(me);
         if (initialFeedbackId.current && me.role !== "ADMIN") setPage("home");
+        if (location.pathname === "/pdf" || location.hash === "#pdf" || location.hash === "#convert") {
+          setPage("convert");
+          if (location.pathname === "/pdf" || location.hash === "#pdf")
+            history.replaceState(null, "", "/#convert");
+        }
       } catch (e) {
         if ((e as Error).message === "unauthorized") setUser(null);
         else throw e;
@@ -406,7 +411,6 @@ function Application({
   }
   const nav = [
     { id: "home", label: t("Início", "Home"), icon: Home },
-    { id: "pdf", label: "PDF", icon: FileText },
     { id: "convert", label: t("Converter", "Convert"), icon: ArrowLeftRight },
     { id: "everyday", label: t("Dia a dia", "Everyday tools"), icon: Wrench },
     {
@@ -427,7 +431,7 @@ function Application({
   function group(tool: Tool) {
     if (tool.id === "images_pdf" || tool.id === "scan_pdf" || tool.id.startsWith("pdf_"))
       return "pdf";
-    if (tool.id === "sheet_convert" || tool.id.startsWith("office_")) return "office";
+    if (tool.id === "sheet_convert" || tool.id === "cad_pdf" || tool.id.startsWith("office_")) return "office";
     if (tool.id.startsWith("image_")) return "image";
     if (tool.id.startsWith("video_")) return "video";
     if (tool.id.startsWith("audio_")) return "audio";
@@ -435,16 +439,10 @@ function Application({
     if (["compress_target", "clean_share", "recipe"].includes(tool.id)) return "share";
     return tool.id.split("_")[0];
   }
-  const visible = tools.filter(
-    (tool) =>
-      (page === "pdf"
-        ? group(tool) === "pdf"
-        : page === "convert"
-          ? group(tool) !== "pdf"
-          : true) &&
-      (copy(tool.id) + " " + copy(tool.id, true))
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+  const visible = tools.filter((tool) =>
+    (copy(tool.id) + " " + copy(tool.id, true))
+      .toLowerCase()
+      .includes(search.toLowerCase()),
   );
   const displayed = visible;
   const languageSelector = (
@@ -666,7 +664,6 @@ function Application({
           )}
           {page === "task" && active && (
             <>
-            <PhoneLink jobId={active.id} onReady={(job) => void openPhoneJob(job)} />
             <Options
               key={active.id}
               job={active}
@@ -685,16 +682,14 @@ function Application({
             />
             </>
           )}
-          {["home", "pdf", "convert"].includes(page) && (
+          {["home", "convert"].includes(page) && (
             <>
               <div className="page-heading">
                 <div>
                   <h1>
                     {page === "home"
                       ? t("Ficheiros", "Files")
-                      : page === "pdf"
-                        ? "PDF"
-                        : t("Converter", "Convert")}
+                      : t("Converter", "Convert")}
                   </h1>
                 </div>
               </div>
@@ -755,8 +750,6 @@ function Application({
                   />
                 </div>
                 {groups
-                  .filter((g) => page !== "convert" || g.id !== "pdf")
-                  .filter((g) => page !== "pdf" || g.id === "pdf")
                   .map((g) => {
                     const items = displayed.filter((tool) => group(tool) === g.id);
                     if (!items.length) return null;
@@ -966,7 +959,7 @@ function Application({
         id="camera-input"
         onChange={(e) => void upload(Array.from(e.target.files || []))}
       />
-      {uploading !== null && !["home", "pdf", "convert"].includes(page) && (
+      {uploading !== null && !["home", "convert"].includes(page) && (
         <div className="toast" role="status">
           {t("A enviar ficheiros…", "Uploading files…")} {uploading}%
         </div>
@@ -1270,6 +1263,7 @@ function PhoneLink({
   onReady: (job: Job) => void;
 }) {
   const t = useText();
+  const errorText = useError();
   const lang = useContext(LanguageContext);
   const [url, setUrl] = useState("");
   const [qr, setQr] = useState("");
@@ -1303,7 +1297,7 @@ function PhoneLink({
       const qrcode = await import("qrcode");
       setQr(await qrcode.toDataURL(address, { width: 220, margin: 1 }));
     } catch (e) {
-      setError((e as Error).message);
+      setError(errorText((e as Error).message));
     }
   }
   useEffect(() => {
@@ -1339,7 +1333,7 @@ function PhoneLink({
           {url && <p className="muted">{url}</p>}
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error phone-error">{error}</p>}
     </div>
   );
 }

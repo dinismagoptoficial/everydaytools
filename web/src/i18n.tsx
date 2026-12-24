@@ -141,14 +141,14 @@ export const toolCopy: Record<string, [string, string, string, string]> = {
   sheet_convert: [
     "Converter folha de cálculo",
     "Convert spreadsheet",
-    "Converte entre CSV, XLSX e ODS.",
-    "Convert between CSV, XLSX and ODS.",
+    "Converte entre CSV, XLSX, ODS e JSON.",
+    "Convert between CSV, XLSX, ODS and JSON.",
   ],
   image_convert: [
     "Converter imagem",
     "Convert image",
-    "JPG, PNG, WebP e AVIF.",
-    "JPG, PNG, WebP and AVIF.",
+    "JPG, PNG, WebP, AVIF, TIFF, GIF, BMP e ICO.",
+    "JPG, PNG, WebP, AVIF, TIFF, GIF, BMP and ICO.",
   ],
   image_compress: [
     "Comprimir imagem",

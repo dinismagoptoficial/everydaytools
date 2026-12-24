@@ -14,7 +14,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -1309,6 +1309,11 @@ def save_imap(body: ImapSettings, user=Depends(security.admin)):
         if body.password:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('imap_password',?)", (json.dumps(encrypt_secret(body.password)),))
     return {"ok": True}
+
+
+@app.get("/pdf")
+def pdf_page_redirect():
+    return RedirectResponse("/#convert", status_code=302)
 
 
 if config.WEB.exists():

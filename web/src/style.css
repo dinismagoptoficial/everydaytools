@@ -215,6 +215,9 @@ label small {
 .wide {
   width: 100%;
 }
+.recipe-save {
+  margin-top: 10px;
+}
 .link {
   display: inline-flex;
   align-items: center;
@@ -553,10 +556,11 @@ main {
   color: #8b868d;
   margin-bottom: 18px;
 }
-.dropzone .primary {
-  min-height: 38px;
-  padding: 9px 15px;
-  font-size: 11px;
+.dropzone .primary,
+.dropzone .secondary {
+  min-height: 42px;
+  padding: 11px 18px;
+  font-size: 13px;
 }
 .upload-limit {
   font-size: 9px;
@@ -861,7 +865,7 @@ main {
   gap: 9px;
   flex-wrap: wrap;
   justify-content: flex-end;
-  max-width: 250px;
+  max-width: 320px;
 }
 .job-actions .secondary {
   font-size: 10px;
@@ -2278,9 +2282,10 @@ table .link {
   .dropzone p {
     font-size: 10px;
   }
-  .dropzone .primary {
+  .dropzone .primary,
+  .dropzone .secondary {
     min-height: 42px;
-    font-size: 12px;
+    font-size: 13px;
   }
   .retention-note {
     text-align: center;

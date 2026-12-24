@@ -4,13 +4,13 @@ import shutil
 from . import config
 
 PDF = {"pdf"}
-IMAGES = {"jpg", "jpeg", "png", "heic", "heif", "webp", "avif", "svg", "gif", "tiff", "bmp"}
+IMAGES = {"jpg", "jpeg", "png", "heic", "heif", "webp", "avif", "svg", "gif", "tiff", "bmp", "ico"}
 OFFICE = {"doc", "docx", "odt", "rtf", "txt", "html", "md", "epub", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp"}
 VIDEO = {"mp4", "mov", "mkv", "webm", "avi", "mpeg", "mpg", "ts", "3gp", "m4v"}
 AUDIO = {"mp3", "wav", "flac", "aac", "m4a", "ogg", "opus", "aiff", "wma"}
 CAD = {"dxf", "dwg"}
 ARCHIVES = {"zip", "tar", "gz", "7z"}
-ALLOWED = PDF | IMAGES | OFFICE | VIDEO | AUDIO | ARCHIVES | CAD
+ALLOWED = PDF | IMAGES | OFFICE | VIDEO | AUDIO | ARCHIVES | CAD | {"json"}
 
 # id, input family, queue, dependency, multi-file
 OPERATIONS = {
@@ -36,7 +36,7 @@ OPERATIONS = {
     "pdf_linearize": (PDF, "LIGHT", "qpdf", False),
     "office_pdf": (OFFICE, "MEDIUM", "libreoffice", True),
     "cad_pdf": (CAD, "MEDIUM", "ezdxf", False),
-    "sheet_convert": ({"csv", "xlsx", "ods", "xls"}, "MEDIUM", "libreoffice", True),
+    "sheet_convert": ({"csv", "xlsx", "ods", "xls", "json"}, "MEDIUM", "libreoffice", True),
     "image_convert": (IMAGES, "MEDIUM", None, True),
     "image_compress": (IMAGES, "MEDIUM", None, True),
     "image_resize": (IMAGES, "MEDIUM", None, True),

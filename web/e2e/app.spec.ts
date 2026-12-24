@@ -281,3 +281,17 @@ test("phone upload is available before a file is chosen", async ({ page }) => {
     )
     .toBe(0);
 });
+
+test("old PDF page opens Convert", async ({ page }) => {
+  await page.goto("/pdf");
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  await page.getByLabel(/^Palavra-passe/).fill(password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Converter", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Juntar PDFs", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "PDF", exact: true })).toHaveCount(0);
+});
