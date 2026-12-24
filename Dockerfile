@@ -5,7 +5,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM python:3.12-slim-bookworm AS libredwg
+FROM python:3.15-slim-bookworm AS libredwg
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential curl ca-certificates xz-utils pkg-config \
     && rm -rf /var/lib/apt/lists/*
@@ -18,7 +18,7 @@ RUN curl -fsSL -o /tmp/libredwg.tar.xz https://github.com/LibreDWG/libredwg/rele
     && make install \
     && rm -rf /tmp/libredwg.tar.xz /tmp/libredwg-0.15
 
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.15-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
     DATA_DIR=/data WEB_DIR=/app/web/dist MODELS_DIR=/data/models \
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 HOME=/tmp
