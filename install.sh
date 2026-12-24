@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Everyday Tools installer for Ubuntu, Debian, Linux Mint, LMDE and other systems
-# of the same family. Running it again is safe: accounts, configuration, Docker
-# volumes and files in progress are preserved.
+# Everyday Tools installer for Linux systems with apt, dnf, yum, zypper, pacman
+# or apk. Running it again is safe: accounts, configuration, Docker volumes and
+# files in progress are preserved.
 set -euo pipefail
 umask 077
 
@@ -114,6 +114,20 @@ everyday_detect_packages() {
   fi
 }
 
+# Git is needed to fetch or refresh the project. Use the package manager that
+# is actually on this machine, not apt on every system.
+everyday_install_git() {
+  command -v git >/dev/null 2>&1 && return 0
+  case "${EVERYDAY_PKG:-}" in
+    apt) apt-get install -y git ;;
+    dnf|yum) "$EVERYDAY_PKG" install -y git ;;
+    zypper) zypper --non-interactive install -y git ;;
+    pacman) pacman -Sy --noconfirm git ;;
+    apk) apk add --no-cache git ;;
+    *) echo 'Git is required to fetch Everyday Tools.' >&2; return 1 ;;
+  esac
+}
+
 [[ -n "${EVERYDAY_INSTALL_LIB_ONLY:-}" ]] && return 0
 
 # --- Installation -----------------------------------------------------------
@@ -216,7 +230,7 @@ install_dir="${INSTALL_DIR:-/opt/everyday-tools}"
 : "${EVERYDAY_TOOLS_BRANCH:=main}"
 if [[ -f "$install_dir/compose.yaml" && -f "$install_dir/.env" ]]; then
   echo 'Existing installation found. Updating without touching accounts or configuration.'
-  command -v git >/dev/null 2>&1 || apt-get install -y git
+  everyday_install_git
   if [[ -d "$install_dir/.git" ]]; then
     git -C "$install_dir" fetch --depth 1 origin "$EVERYDAY_TOOLS_BRANCH"
     git -C "$install_dir" checkout -q "$EVERYDAY_TOOLS_BRANCH" || true
@@ -243,7 +257,7 @@ elif [[ -f "$install_dir/compose.yaml" ]]; then
   echo 'Existing installation found; data and configuration preserved.'
 else
   # Piped straight from the web: fetch the project before building it.
-  command -v git >/dev/null 2>&1 || apt-get install -y git
+  everyday_install_git
   echo "Fetching Everyday Tools from $EVERYDAY_TOOLS_REPOSITORY"
   git clone --depth 1 --branch "$EVERYDAY_TOOLS_BRANCH" -- "$EVERYDAY_TOOLS_REPOSITORY" "$install_dir"
 fi
