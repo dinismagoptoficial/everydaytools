@@ -1,5 +1,5 @@
 fastapi==0.135.1
-uvicorn==0.42.0
+uvicorn==0.58.0
 argon2-cffi==25.1.0
 pypdf[crypto]==7.4.2
 pikepdf==10.18.5
